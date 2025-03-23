@@ -2,15 +2,11 @@ import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
-from statsmodels.tsa.stattools import grangercausalitytests
-from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import LSTM, Dense
 
 class CorrelationModel:
     def __init__(self, n_clusters=3):
         self.n_clusters = n_clusters
         self.pca = PCA(n_components=2)
-        self.lstm = self._build_lstm()
 
     def compute_correlations(self, stock_data):
         """Calculate Pearson correlation matrix."""
@@ -26,17 +22,13 @@ class CorrelationModel:
         """Apply PCA for dimensionality reduction."""
         return self.pca.fit_transform(data)
 
-    def _build_lstm(self):
-        """Build LSTM model for time series forecasting."""
-        model = Sequential([
-            LSTM(50, activation='relu', input_shape=(10, 1), return_sequences=True),
-            LSTM(50, activation='relu'),
-            Dense(1)
-        ])
-        model.compile(optimizer='adam', loss='mse')
-        return model
-
     def forecast_prices(self, stock_data):
-        """Forecast future prices using LSTM."""
-        X = np.array([stock_data[-10:].values.reshape(10, 1)])  # Last 10 days
-        return self.lstm.predict(X)
+        """Forecast future prices using simple moving average and momentum."""
+        if isinstance(stock_data, (pd.Series, pd.DataFrame)):
+            data = stock_data.values[-10:]
+        else:
+            data = stock_data[-10:]
+        moving_avg = np.mean(data)
+        momentum = data[-1] - data[-2]
+        forecast = moving_avg + momentum
+        return np.array([[forecast]])

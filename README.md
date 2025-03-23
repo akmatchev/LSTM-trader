@@ -6,6 +6,10 @@ AI Keywords: Machine Learning, Deep Learning, Natural Language Processing, Senti
 
 Application Setting: Our project is aimed at financial market analysis, specifically developing a model that identifies stock correlations based on historical market data and utilizes sentiment analysis from financial news and social media to determine long/short positions.
 
+## **Techincal Set Up**
+
+After creating a virtual environment and activating it, run `$ pip install -r requirements.txt`. The entry point is `main.py` so simply to run the program use `$ python3 main.py`. There are two testing approaches to ensure stability. The first is unit tests using pytest, which can be run with `$ pytest`. The config file for that is `pytest.ini`. The other testing strategy is a backtesting approach which can be run using `$ python3 tests/backtest.py`. We have 3 models to represent our entities and folders storing preprocessed and processed data.
+
 ## **Section 1**
 
 The goal of our project is to develop an AI-driven stock trading model that integrates two major components: stock correlation analysis and sentiment-driven market positioning. By analyzing historical market data, we will establish relationships between different stocks to determine which ones tend to move together. Additionally, we will implement sentiment analysis to assess the impact of financial news and social media discussions on these stocks. Our model will then generate trading signals, suggesting long positions for positively correlated stocks and short positions for negatively correlated stocks based on sentiment trends.
