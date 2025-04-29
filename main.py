@@ -8,7 +8,7 @@ from models.sentiment_model import SentimentModel
 from models.trading_signal_model import TradingSignalModel
 from matplotlib import pyplot as plt
 from tests.backtest import Backtest
-from utils.visualizations import plot_correlation_heatmap, plot_sentiment_trends, plot_trading_signals
+from utils.visualizations import plot_correlation_heatmap, plot_sentiment_trends, plot_trading_signals2
 
 def load_stock_data(tickers, start_date, end_date, file_path=None):
     """Load stock data from CSV or Yahoo Finance."""
@@ -16,7 +16,7 @@ def load_stock_data(tickers, start_date, end_date, file_path=None):
         data = pd.read_csv(file_path, index_col='Date', parse_dates=True)
         return data[tickers]
     else:
-        data = yf.download(tickers, start=start_date, end=end_date)['Adj Close']
+        data = yf.download(tickers, start=start_date, end=end_date, auto_adjust=False)['Adj Close']
         if isinstance(data, pd.Series):
             data = data.to_frame()
         return data
@@ -76,7 +76,7 @@ def main(args):
         plt.close()
 
     signals = trade_model.generate_signals(stock_data[-1:], sentiment_data[-1:], args.horizon)
-    plot_trading_signals(stock_data[tickers[0]], signals)
+    plot_trading_signals2(stock_data[tickers[0]], signals)
     plt.savefig(os.path.join(output_dir, f'trading_signals_{tickers[0]}_{timestamp}.png'))
     plt.close()
 

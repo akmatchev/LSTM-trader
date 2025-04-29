@@ -58,10 +58,13 @@ class TradingSignalModel:
         return signals
 
     def update_q_table(self, state, action, reward, next_state):
+        # ensure both state and next_state exist
+        if state not in self.q_table:
+            self.q_table[state] = {a: 0 for a in self.actions}
         if next_state not in self.q_table:
             self.q_table[next_state] = {a: 0 for a in self.actions}
 
         current_q = self.q_table[state][action]
         max_next_q = max(self.q_table[next_state].values())
-        new_q = current_q + self.alpha * (reward + self.gamma * max_next_q - current_q)
+        new_q = current_q + self.alpha * (reward + self.gamma*max_next_q - current_q)
         self.q_table[state][action] = new_q
