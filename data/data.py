@@ -1,6 +1,8 @@
 import os
 import logging
 import datetime
+from typing import Dict, Tuple
+import numpy as np
 import pandas as pd
 import yfinance as yf
 import praw
@@ -12,6 +14,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s:%(mess
 RAW_DATA_DIR = "raw_data"
 PROCESSED_DATA_DIR = "processed_data"
 SENTIMENT_DATA_DIR = "sentiment_data"
+LSTM_DATA_DIR = "lstm_data"
 
 # Create directories if they don't exist
 for directory in [RAW_DATA_DIR, PROCESSED_DATA_DIR, SENTIMENT_DATA_DIR]:
@@ -119,7 +122,6 @@ def process_stock_data(csv_paths_dict):
              - A DataFrame containing the correlation matrix of daily returns.
     """
     processed_data = {}
-    returns_data = {}
 
     for ticker, file_path in csv_paths_dict.items():
         try:
@@ -146,8 +148,133 @@ def process_stock_data(csv_paths_dict):
         except Exception as e:
             logging.error(f"Error processing data for ticker {ticker} from file {file_path}: {e}")
 
-    return
+    return processed_data
 
+def create_correlation_matrix_from_csv():
+    """Create correlation matrix from existing processed CSV files."""
+    returns_data = {}
+    
+    processed_files = [f for f in os.listdir(PROCESSED_DATA_DIR) if f.endswith("_processed.csv")]
+    logging.info(f"Creating correlation matrix from {len(processed_files)} files...")
+    
+    for filename in processed_files:
+        ticker = filename.replace("_processed.csv", "")
+        file_path = os.path.join(PROCESSED_DATA_DIR, filename)
+        
+        try:
+            df = pd.read_csv(file_path, index_col=0, parse_dates=True)
+            if "Daily_Return" in df.columns:
+                returns = df["Daily_Return"].dropna()
+                if len(returns) > 0:
+                    returns_data[ticker] = returns
+        except Exception as e:
+            logging.error(f"Error loading {filename}: {e}")
+    
+    if not returns_data:
+        logging.error("No valid returns data found")
+        return None
+    
+    # Create correlation matrix
+    returns_df = pd.DataFrame(returns_data)
+    correlation_matrix = returns_df.corr()
+    
+    # Save correlation matrix
+    corr_file_path = os.path.join(PROCESSED_DATA_DIR, "correlation_matrix.csv")
+    correlation_matrix.to_csv(corr_file_path)
+    logging.info(f"Saved correlation matrix ({correlation_matrix.shape}) to {corr_file_path}")
+    
+    return correlation_matrix
+
+def load_processed_data_from_csv():
+    """Load all processed stock data from CSV files."""
+    processed_data = {}
+    
+    for filename in os.listdir(PROCESSED_DATA_DIR):
+        if filename.endswith("_processed.csv"):
+            ticker = filename.replace("_processed.csv", "")
+            file_path = os.path.join(PROCESSED_DATA_DIR, filename)
+            
+            try:
+                df = pd.read_csv(file_path, index_col=0, parse_dates=True)
+                processed_data[ticker] = df
+            except Exception as e:
+                logging.error(f"Error loading {filename}: {e}")
+    
+    return processed_data
+
+def calculate_rsi(prices, period=14):
+    """Calculate Relative Strength Index (RSI)."""
+    delta = prices.diff()
+    gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
+    loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
+    
+    rs = gain / loss
+    rsi = 100 - (100 / (1 + rs))
+    return rsi
+
+
+def prepare_lstm_sequences(stock_data: pd.DataFrame, sequence_length: int = 10, 
+                          price_col: str = "Adj Close") -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Prepare time series sequences for LSTM training.
+    
+    :param stock_data: DataFrame with stock price history
+    :param sequence_length: Number of past days to use for prediction
+    :param price_col: Column name for stock prices
+    :return: Tuple of (X, y) for LSTM training
+    """
+    if price_col not in stock_data.columns:
+        price_col = "Close"
+    
+    # Extract prices and drop NaN values
+    prices = stock_data[price_col].dropna().values
+    
+    # Create sequences
+    X, y = [], []
+    for i in range(sequence_length, len(prices)):
+        X.append(prices[i-sequence_length:i])
+        y.append(prices[i])
+    
+    return np.array(X), np.array(y)
+
+
+def prepare_lstm_data_for_all_stocks(processed_data: Dict[str, pd.DataFrame], 
+                                   sequence_length: int = 10) -> Dict[str, Dict]:
+    """
+    Prepare LSTM training data for all stocks.
+    
+    :param processed_data: Dictionary of processed stock DataFrames
+    :param sequence_length: Number of past days to use for prediction
+    :return: Dictionary containing LSTM-ready data for each stock
+    """
+    lstm_data = {}
+    
+    for ticker, df in processed_data.items():
+        X, y = prepare_lstm_sequences(df, sequence_length)
+        
+        # Split data into train/test (80/20 split)
+        train_size = int(len(X) * 0.8)
+        
+        lstm_data[ticker] = {
+            'X_train': X[:train_size],
+            'y_train': y[:train_size],
+            'X_test': X[train_size:],
+            'y_test': y[train_size:],
+            'sequence_length': sequence_length,
+            'raw_data': df
+        }
+        
+        # Save LSTM data
+        lstm_file_path = os.path.join(LSTM_DATA_DIR, f"{ticker}_lstm_data.npz")
+        np.savez(lstm_file_path, 
+                X_train=X[:train_size],
+                y_train=y[:train_size],
+                X_test=X[train_size:],
+                y_test=y[train_size:])
+        
+        logging.info(f"Saved LSTM data for {ticker} to {lstm_file_path}")
+    
+    return lstm_data
 
 def fetch_sentiment_data(subreddit_name, query="", limit=100):
     """
@@ -196,40 +323,139 @@ def fetch_sentiment_data(subreddit_name, query="", limit=100):
         logging.error("Error fetching sentiment data: %s", e)
         return []
 
-
 def main():
-  # -------------------------------
-  # 1. Fetch S&P 500 Data (25+ years)
-  # -------------------------------
-  sp500_data = get_existing_csv_paths(RAW_DATA_DIR)
-  if not sp500_data:
-    logging.info("Fetching historical data for the entire S&P 500...")
-    sp500_data = fetch_sp500_data()
-  else:
-    logging.info("Using existing SP500 CSV files from raw_data.")
+    # -------------------------------
+    # 1. Check for Existing Data
+    # -------------------------------
+    sp500_data = get_existing_csv_paths(RAW_DATA_DIR)
+    if not sp500_data:
+        logging.info("Fetching historical data for the entire S&P 500...")
+        sp500_data = fetch_sp500_data()
+    else:
+        logging.info("Using existing S&P 500 CSV files from raw_data.")
     
-
-  # -------------------------------
-  # 2. Process the Data
-  # -------------------------------
-  # Process both sample tickers and S&P 500 data if available
-  if sp500_data:
-    logging.info("Processing S&P 500 stock data...")
-    process_stock_data(sp500_data)
-  else:
-    logging.warning("S&P 500 data is empty; skipping processing for S&P 500.")
-
-  # -------------------------------
-  # 3. Fetch Sentiment Data
-  # -------------------------------
-  # Example: Fetch posts from r/wallstreetbets; adjust query parameters as needed.
-  subreddit_name = "wallstreetbets"
-  search_query = "stocks"  # Could also be a specific ticker or sentiment term
-  sentiment_posts = fetch_sentiment_data(subreddit_name, query=search_query, limit=50)
-
-  # Complete main function
-  logging.info("Data collection process is complete.")
+    # -------------------------------
+    # 2. Process Data if Needed
+    # -------------------------------
+    processed_files = get_existing_csv_paths(PROCESSED_DATA_DIR)
+    
+    # Only process if we're missing processed files
+    process_needed = False
+    for ticker in sp500_data.keys():
+        if f"{ticker}_processed" not in processed_files:
+            process_needed = True
+            break
+    
+    # Set this flag only if you want to force reprocessing
+    force_reprocess = False
+    
+    if (process_needed or force_reprocess) and sp500_data:
+        logging.info("Processing S&P 500 stock data...")
+        process_stock_data(sp500_data)
+    else:
+        logging.info("Using existing processed data.")
+    
+    # -------------------------------
+    # 3. Create/Load Correlation Matrix
+    # -------------------------------
+    correlation_matrix_path = os.path.join(PROCESSED_DATA_DIR, "correlation_matrix.csv")
+    
+    if os.path.exists(correlation_matrix_path):
+        try:
+            correlation_matrix = pd.read_csv(correlation_matrix_path, index_col=0)
+            # Check if matrix is valid (not empty)
+            if correlation_matrix.shape[0] > 0:
+                logging.info(f"Using existing correlation matrix ({correlation_matrix.shape}).")
+            else:
+                logging.info("Correlation matrix is empty, recreating...")
+                correlation_matrix = create_correlation_matrix_from_csv()
+        except Exception as e:
+            logging.error(f"Error loading correlation matrix: {e}")
+            correlation_matrix = create_correlation_matrix_from_csv()
+    else:
+        logging.info("Creating correlation matrix...")
+        correlation_matrix = create_correlation_matrix_from_csv()
+    
+    # -------------------------------
+    # 4. Load Processed Data for LSTM
+    # -------------------------------
+    processed_data = load_processed_data_from_csv()
+    
+    # -------------------------------
+    # 5. Prepare LSTM Data if Needed
+    # -------------------------------
+    # Check if LSTM data already exists
+    lstm_files_exist = False
+    if os.path.exists(LSTM_DATA_DIR):
+        lstm_files = [f for f in os.listdir(LSTM_DATA_DIR) if f.endswith("_lstm_data.npz")]
+        lstm_files_exist = len(lstm_files) > 0
+    
+    if not lstm_files_exist:
+        logging.info("Preparing LSTM training data...")
+        lstm_data = prepare_lstm_data_for_all_stocks(processed_data)
+        logging.info(f"Created LSTM data for {len(lstm_data)} stocks")
+    else:
+        logging.info("LSTM data already exists.")
+    
+    # -------------------------------
+    # 6. Create Summary if Needed
+    # -------------------------------
+    summary_csv_path = os.path.join(LSTM_DATA_DIR, "lstm_data_summary.csv")
+    
+    if not os.path.exists(summary_csv_path):
+        summary_data = []
+        
+        for ticker, df in processed_data.items():
+            price_col = "Adj Close" if "Adj Close" in df.columns else "Close"
+            
+            if price_col in df.columns:
+                prices = df[price_col].dropna()
+                
+                if len(prices) > 10:
+                    summary_data.append({
+                        'ticker': ticker,
+                        'start_date': prices.index[0],
+                        'end_date': prices.index[-1],
+                        'total_days': len(prices),
+                        'mean_price': prices.mean(),
+                        'std_price': prices.std(),
+                        'mean_return': df['Daily_Return'].mean() if 'Daily_Return' in df.columns else None,
+                        'std_return': df['Daily_Return'].std() if 'Daily_Return' in df.columns else None,
+                        'lstm_file': f"{ticker}_lstm_data.npz"
+                    })
+        
+        summary_df = pd.DataFrame(summary_data)
+        summary_df.to_csv(summary_csv_path, index=False)
+        logging.info(f"Saved LSTM data summary to {summary_csv_path}")
+    
+    # -------------------------------
+    # 7. Final Status Report
+    # -------------------------------
+    logging.info("\n--- Data Preparation Complete ---")
+    logging.info(f"Raw data files: {len(sp500_data)}")
+    logging.info(f"Processed data files: {len(processed_data)}")
+    if correlation_matrix is not None:
+        logging.info(f"Correlation matrix: {correlation_matrix.shape}")
+    
+    # List the files needed for LSTM training
+    logging.info("\n--- Files for LSTM Training ---")
+    logging.info(f"1. Correlation matrix: {correlation_matrix_path}")
+    logging.info(f"2. LSTM data directory: {LSTM_DATA_DIR}/")
+    logging.info(f"3. LSTM summary: {summary_csv_path}")
+    
+    all_files_ready = (
+        os.path.exists(correlation_matrix_path) and
+        os.path.exists(LSTM_DATA_DIR) and
+        os.path.exists(summary_csv_path) and
+        correlation_matrix is not None and
+        correlation_matrix.shape[0] > 0
+    )
+    
+    if all_files_ready:
+        logging.info("\n✓ All LSTM training data is ready!")
+    else:
+        logging.warning("\n⚠ Some LSTM training data may be missing.")
 
 
 if __name__ == "__main__":
-  main()
+    main()
