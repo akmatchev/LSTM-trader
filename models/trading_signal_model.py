@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 class TradingSignalModel:
-    def __init__(self, correlation_model, sentiment_model, corr_threshold=0.7):
+    def __init__(self, correlation_model, sentiment_model, corr_threshold=0.7, variant="full"):
         self.correlation_model = correlation_model
         self.sentiment_model = sentiment_model
         self.corr_threshold = corr_threshold
@@ -12,6 +12,7 @@ class TradingSignalModel:
         self.gamma = 0.9 # discount factor
         self.epsilon = 0.1 # exploration rate
         self.time_horizons = ['intraday', 'daily', 'weekly', 'monthly']
+        self.variant = variant # ablation variant
 
     def _get_state(self, corr, sentiment, time_horizon):
         """Discretize state for Q-learning, including time horizon."""
@@ -21,9 +22,9 @@ class TradingSignalModel:
 
     def generate_signals(self, stock_data, sentiment_data, time_horizon='daily'):
         """Generate trading signals with RL optimization, considering correlation and sentiment."""
-        corr_matrix = self.correlation_model.compute_correlations(stock_data)
-        
-        if not sentiment_data.empty:
+        corr_matrix = self.correlation_model.compute_correlations(stock_data) if self.variant not in ['no_corr','static'] else pd.DataFrame(0, index=stock_data.columns, columns=stock_data.columns)
+
+        if not sentiment_data.empty and self.variant not in ['no_sent', 'static']:
             texts = sentiment_data['text'].tolist()
             sentiments, probs = self.sentiment_model.classify_sentiment(texts)
             sentiment_scores = self.sentiment_model.score_sentiment(sentiments, probs)

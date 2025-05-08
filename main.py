@@ -8,7 +8,7 @@ from models.sentiment_model import SentimentModel
 from models.trading_signal_model import TradingSignalModel
 from matplotlib import pyplot as plt
 from tests.backtest import Backtest
-from utils.visualizations import plot_correlation_heatmap, plot_sentiment_trends, plot_trading_signals2
+from utils.visualizations import plot_correlation_heatmap, plot_sentiment_trends, plot_trading_signals2, plot_pca_clusters
 
 def load_stock_data(tickers, start_date, end_date, file_path=None):
     """Load stock data from CSV or Yahoo Finance."""
@@ -44,13 +44,13 @@ def main(args):
     os.makedirs(output_dir, exist_ok=True)
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
 
-    tickers = args.tickers # TODO: this is temporary and we should figure this out
+    tickers = [t.strip().upper() for t in args.tickers.split(',')]
     stock_data = load_stock_data(tickers, args.start_date, args.end_date, args.stock_file)
     sentiment_data = load_sentiment_data(args.sentiment_file)
 
     corr_model = CorrelationModel(n_clusters=3)
     sent_model = SentimentModel()
-    trade_model = TradingSignalModel(corr_model, sent_model)
+    trade_model = TradingSignalModel(corr_model, sent_model, variant=args.variant)
 
     backtest = Backtest(stock_data, sentiment_data, time_horizon=args.horizon, initial_cash=10000)
     backtest.run()
@@ -80,6 +80,12 @@ def main(args):
     plt.savefig(os.path.join(output_dir, f'trading_signals_{tickers[0]}_{timestamp}.png'))
     plt.close()
 
+    clusters = corr_model.cluster_stocks(corr_matrix)
+    pca_coords = corr_model.reduce_dimensions(corr_matrix)
+    plot_pca_clusters(pca_coords, clusters, labels=corr_matrix.columns)
+    plt.savefig(os.path.join(output_dir, f'pca_clusters_{timestamp}.png'))
+    plt.close()
+
     print(f"Backtest complete. Metrics saved to {metrics_file}")
     print(f"Plots saved to {output_dir}")
 
@@ -97,5 +103,7 @@ if __name__ == "__main__":
                         help="Start date for stock data (YYYY-MM-DD)")
     parser.add_argument('--end_date', default='2025-01-01',
                         help="End date for stock data (YYYY-MM-DD)")
+    parser.add_argument('--variant', default='full', choices=['full','no_corr','no_sent','static','lag_sent'],
+                        help="Ablation variant to run (see paper Table 2)")
     args = parser.parse_args()
     main(args)

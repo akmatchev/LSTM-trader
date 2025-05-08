@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from IPython.display import display
 from pathlib import Path
+import matplotlib.cm as cm
 
 def plot_correlation_heatmap(corr_matrix):
     plt.figure(figsize=(10, 8))
@@ -64,6 +65,21 @@ def plot_trading_signals2(price_data, signals):
     plt.tight_layout()
     plt.savefig('trading_signals.png')
     plt.close()
+
+def plot_pca_clusters(coords, clusters, labels=None):
+    coords = pd.DataFrame(coords, columns=['PC1','PC2'])
+    coords['cluster'] = clusters
+    plt.figure(figsize=(7,6))
+    cmap = cm.get_cmap('tab10')
+    for cid in sorted(coords.cluster.unique()):
+        subset = coords[coords.cluster==cid]
+        plt.scatter(subset.PC1, subset.PC2, s=40, label=f'C{cid}', alpha=0.8, marker='o', color=cmap(cid))
+    if labels is not None:
+        for i,(x,y) in coords[['PC1','PC2']].iterrows():
+            plt.text(x, y, labels[i], fontsize=8, alpha=0.7)
+    plt.title('PCA Scatter of Stock Correlations')
+    plt.legend()
+    plt.tight_layout()
 
 class DataVisualizer:
     def __init__(self, raw_data, processed_data=None):

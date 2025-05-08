@@ -30,7 +30,7 @@ class Backtest:
         """Run backtest over the data with specified time horizon."""
         corr_model = CorrelationModel()
         sent_model = SentimentModel()
-        trade_model = TradingSignalModel(corr_model, sent_model)
+        trade_model = TradingSignalModel(corr_model, sent_model, variant='full')
 
         for i, date in enumerate(self.stock_data.index[1:], 1):
             daily_data = self.stock_data.loc[[date]]
