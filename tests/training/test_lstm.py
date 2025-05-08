@@ -4,6 +4,7 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 from pathlib import Path
 from models.correlation_model import LSTMForecaster
+import matplotlib.pyplot as plt
 
 class SequenceDataset(Dataset):
     def __init__(self, series, seq_len=9):
@@ -27,10 +28,26 @@ class SequenceDataset(Dataset):
     def __getitem__(self, idx):
         return self.X[idx], self.y[idx]
 
-def main():
+def plot_loss_vs_epoch(loss_history):
+    """
+    Plots training loss over epochs.
+
+    Args:
+        loss_history (List[float]): list of average losses, one entry per epoch
+    """
+    epochs = range(1, len(loss_history) + 1)
+    plt.figure()
+    plt.plot(epochs, loss_history)
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.title("Training Loss vs. Epoch")
+    plt.tight_layout()
+    plt.show()
+
+def train():
     # 1) locate the processed CSV
-    csv_path = (Path(__file__).resolve().parent
-                / "data" / "processed_data" / "A_processed.csv")
+    project_root = Path(__file__).resolve().parents[2]
+    csv_path = project_root / "data" / "processed_data" / "A_processed.csv"
     df = pd.read_csv(csv_path, index_col=0, parse_dates=True)
 
     # 2) pick one column to forecast
@@ -48,7 +65,8 @@ def main():
     loss_fn = torch.nn.MSELoss()
 
     # 5) training loop
-    epochs = 10
+    epochs = 100
+    loss_history = []
     for epoch in range(1, epochs + 1):
         total_loss = 0.0
         for X_batch, y_batch in loader:
@@ -61,9 +79,14 @@ def main():
             total_loss += loss.item() * X_batch.size(0)
 
         avg_loss = total_loss / len(dataset)
+        loss_history.append(avg_loss)
         print(f"Epoch {epoch:2d}/{epochs} — Loss: {avg_loss:.6f}")
 
     print("✅ Training complete")
+    return loss_history
 
 if __name__ == "__main__":
-    main()
+    # loss_history = train()
+    # plot_loss_vs_epoch(loss_history)
+    print("hi")
+
