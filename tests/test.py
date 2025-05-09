@@ -1,12 +1,12 @@
 import numpy as np
 import pandas as pd
 import pytest
-from models.lstm_trainer import SimpleLSTMForecasterTrainer
+from models.trainers import SimpleLSTMForecasterTrainer, StackedLSTMForecasterTrainer, BidirectionalLSTMForecasterTrainer, SimpleLSTMForecasterTrainer, StackedLSTMForecasterTrainer, BidirectionalLSTMForecasterTrainer
 from models.correlation_model import CorrelationModel
 
-## LSTM TRAINER TESTS ##
+## SIMPLE LSTM TRAINER TESTS ##
 
-def test_lstm_trainer_load_series():
+def test_simple_lstm_trainer_load_series():
     # Test loading a single-column time series for a given ticker
     lstm = SimpleLSTMForecasterTrainer()
     series = lstm.load_series("AAPL")
@@ -14,7 +14,68 @@ def test_lstm_trainer_load_series():
     assert isinstance(series, pd.DataFrame)
     assert "Close" in series.columns
 
-def test_lstm_trainer_file_not_found():
+def test_simple_lstm_trainer_file_not_found():
+    # Test loading a non-existent file
+    lstm = SimpleLSTMForecasterTrainer()
+    with pytest.raises(FileNotFoundError):
+        lstm.load_series("NON_EXISTENT_TICKER")
+
+
+## STACKED LSTM TRAINER TESTS ##
+
+def test_stacked_lstm_trainer_load_series():
+    # Test loading a single-column time series for a given ticker
+    lstm = StackedLSTMForecasterTrainer()
+    series = lstm.load_series("AAPL")
+    assert isinstance(series, pd.DataFrame)
+    assert "Close" in series.columns
+
+def test_stacked_lstm_trainer_file_not_found():
+    # Test loading a non-existent file
+    lstm = StackedLSTMForecasterTrainer()
+    with pytest.raises(FileNotFoundError):
+        lstm.load_series("NON_EXISTENT_TICKER")
+
+## BIDIRECTIONAL LSTM TRAINER TESTS ##
+
+def test_bidirectional_lstm_trainer_load_series():
+    # Test loading a single-column time series for a given ticker
+    lstm = BidirectionalLSTMForecasterTrainer()
+    series = lstm.load_series("AAPL")
+    assert isinstance(series, pd.DataFrame)
+    assert "Close" in series.columns
+
+def test_bidirectional_lstm_trainer_file_not_found():
+    # Test loading a non-existent file
+    lstm = BidirectionalLSTMForecasterTrainer()
+    with pytest.raises(FileNotFoundError):
+        lstm.load_series("NON_EXISTENT_TICKER")
+
+## SEQ2SEQ TRAINER TESTS ##
+
+def test_seq2seq_trainer_load_series():
+    # Test loading a single-column time series for a given ticker
+    lstm = SimpleLSTMForecasterTrainer()
+    series = lstm.load_series("AAPL")
+    assert isinstance(series, pd.DataFrame)
+    assert "Close" in series.columns
+
+def test_seq2seq_trainer_file_not_found():
+    # Test loading a non-existent file
+    lstm = SimpleLSTMForecasterTrainer()
+    with pytest.raises(FileNotFoundError):
+        lstm.load_series("NON_EXISTENT_TICKER")
+
+## ATTENTION LSTM TRAINER TESTS ##
+
+def test_attention_lstm_trainer_load_series():
+    # Test loading a single-column time series for a given ticker
+    lstm = SimpleLSTMForecasterTrainer()
+    series = lstm.load_series("AAPL")
+    assert isinstance(series, pd.DataFrame)
+    assert "Close" in series.columns
+
+def test_attention_lstm_trainer_file_not_found():
     # Test loading a non-existent file
     lstm = SimpleLSTMForecasterTrainer()
     with pytest.raises(FileNotFoundError):

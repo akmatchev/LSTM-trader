@@ -1,7 +1,7 @@
 import pytest
 from models.correlation_model import CorrelationModel
 from models.sentiment_model import EnhancedSentimentModel
-from models.lstm_trainer import SimpleLSTMForecasterTrainer
+from models.trainers import SimpleLSTMForecasterTrainer
 import pandas as pd
 
 @pytest.fixture
