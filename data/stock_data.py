@@ -13,6 +13,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s:%(mess
 RAW_DATA_DIR = "raw_data"
 PROCESSED_DATA_DIR = "processed_data"
 LSTM_DATA_DIR = "lstm_data"
+SENTIMENT_DATA_DIR = "sentiment_data"
 
 # Create directories if they don't exist
 for directory in [RAW_DATA_DIR, PROCESSED_DATA_DIR, SENTIMENT_DATA_DIR]:

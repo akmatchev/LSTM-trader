@@ -69,3 +69,103 @@ class TradingSignalModel:
         max_next_q = max(self.q_table[next_state].values())
         new_q = current_q + self.alpha * (reward + self.gamma*max_next_q - current_q)
         self.q_table[state][action] = new_q
+
+class CombinedSignalModel:
+    """
+    Rule-based signal generator combining correlation clusters, LSTM forecasts, and sentiment scores.
+    """
+    def __init__(self,
+                 correlation_model,
+                 sentiment_model,
+                 forecast_model,
+                 sentiment_threshold: float = 0.0,
+                 forecast_threshold: float = 0.0):
+        self.corr_model = correlation_model
+        self.sent_model = sentiment_model
+        self.forecast_model = forecast_model
+        self.sent_thresh = sentiment_threshold
+        self.fc_thresh = forecast_threshold
+
+    def generate_signals(self,
+                         stock_data: pd.DataFrame,
+                         sentiment_df: pd.DataFrame,
+                         strategy: str = 'cluster_diversified',
+                         **kwargs) -> dict:
+        """
+        Generate trading signals using selected rule-based strategy.
+
+        :param stock_data: DataFrame of historical prices (columns=tickers).
+        :param sentiment_df: DataFrame of raw sentiment posts (with 'full_text').
+        :param strategy: 'cluster_diversified' or 'sentiment_filter'.
+        :return: dict mapping ticker -> 'long'|'short'|'hold'.
+        """
+        if strategy == 'cluster_diversified':
+            return self._cluster_diversified(stock_data, sentiment_df)
+        elif strategy == 'sentiment_filter':
+            return self._sentiment_filter(stock_data, sentiment_df)
+        else:
+            raise ValueError(f"Unknown strategy: {strategy}")
+
+    def _aggregate_sentiment(self, sentiment_df: pd.DataFrame, tickers: list) -> pd.Series:
+        # analyze and aggregate sentiment for each ticker
+        analyzed = self.sent_model.analyze_reddit_data(sentiment_df, text_column='full_text')
+        agg_df = self.sent_model.batch_analyze_tickers(analyzed, tickers)
+        return agg_df.set_index('ticker')['avg_sentiment']
+
+    def _compute_forecasts(self, stock_data: pd.DataFrame) -> pd.Series:
+        # forecast next-day return for each ticker
+        returns = {}
+        for ticker in stock_data.columns:
+            series = stock_data[ticker].dropna()
+            if len(series) < 2:
+                returns[ticker] = 0.0
+                continue
+            preds, _ = self.forecast_model.evaluate(series)
+            last_close = series.iloc[-1]
+            # assume preds index aligns next-day; use last prediction
+            pred_price = preds.iloc[-1]
+            returns[ticker] = (pred_price - last_close) / last_close
+        return pd.Series(returns)
+
+    def _cluster_diversified(self, stock_data: pd.DataFrame, sentiment_df: pd.DataFrame) -> dict:
+        tickers = list(stock_data.columns)
+        # 1) compute correlation clustering
+        corr_mat = self.corr_model.compute_correlations(stock_data)
+        clusters = self.corr_model.cluster_stocks(corr_mat)
+        cluster_map = dict(zip(tickers, clusters))
+
+        # 2) get signals ingredients
+        sent_scores = self._aggregate_sentiment(sentiment_df, tickers)
+        fc_returns = self._compute_forecasts(stock_data)
+
+        # 3) for each cluster, pick best ticker by sent * forecast
+        cluster_groups = {}
+        for t, c in cluster_map.items():
+            cluster_groups.setdefault(c, []).append(t)
+
+        best_per_cluster = set()
+        for c, group in cluster_groups.items():
+            scores = {t: sent_scores.get(t, 0) * fc_returns.get(t, 0) for t in group}
+            best = max(scores, key=scores.get)
+            best_per_cluster.add(best)
+
+        # 4) assign signals
+        signals = {t: ('long' if t in best_per_cluster else 'hold') for t in tickers}
+        return signals
+
+    def _sentiment_filter(self, stock_data: pd.DataFrame, sentiment_df: pd.DataFrame) -> dict:
+        tickers = list(stock_data.columns)
+        sent_scores = self._aggregate_sentiment(sentiment_df, tickers)
+        fc_returns = self._compute_forecasts(stock_data)
+
+        signals = {}
+        for t in tickers:
+            s = sent_scores.get(t, 0)
+            f = fc_returns.get(t, 0)
+            if s > self.sent_thresh and f > self.fc_thresh:
+                signals[t] = 'long'
+            elif s < -self.sent_thresh and f < -self.fc_thresh:
+                signals[t] = 'short'
+            else:
+                signals[t] = 'hold'
+        return signals

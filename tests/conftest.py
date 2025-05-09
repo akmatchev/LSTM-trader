@@ -1,6 +1,7 @@
 import pytest
 from models.correlation_model import CorrelationModel
-from models.sentiment_model import SentimentModel
+from models.sentiment_model import EnhancedSentimentModel
+from models.lstm_trainer import LSTMTrainer
 import pandas as pd
 
 @pytest.fixture
@@ -12,9 +13,13 @@ def sentiment_data():
     return pd.DataFrame({'text': ['Great earnings!', 'Terrible loss']})
 
 @pytest.fixture
+def LSTM_trainer():
+    return LSTMTrainer(seq_len=3, hidden_size=10, lr=0.001, batch_size=2)
+
+@pytest.fixture
 def correlation_model():
     return CorrelationModel()
 
 @pytest.fixture
 def sentiment_model():
-    return SentimentModel()
+    return EnhancedSentimentModel()

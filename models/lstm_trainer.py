@@ -44,6 +44,33 @@ class LSTMTrainer:
         self.loss_fn     = torch.nn.MSELoss()
         self.loss_history = []
 
+    @staticmethod
+    def load_series(ticker: str,
+                    data_dir: Path = None) -> pd.Series:
+        """
+        Load a single-column time series for the given ticker.
+
+        :param ticker: e.g. "AAPL"
+        :param column: which column to return, default "Close"
+        :param data_dir: root folder for processed CSVs; 
+                         defaults to ai_prac/data/processed_data
+        :return: pd.Series indexed by date
+        """
+        # resolve default data_dir relative to this file
+        if data_dir is None:
+            here = Path(__file__).resolve().parent  # …/models
+            data_dir = here.parent / "data" / "processed_data"
+
+        filepath = data_dir / f"{ticker}_processed.csv"
+        if not filepath.exists():
+            raise FileNotFoundError(f"Cannot find {filepath}")
+
+        df = pd.read_csv(filepath, index_col=0, parse_dates=True)
+        # if column not in df.columns:
+        #     raise KeyError(f"Column '{column}' not in {filepath.name}")
+
+        return df
+
     def _make_loader(self, series: pd.Series):
         ds = SequenceDataset(series, seq_len=self.seq_len)
         return DataLoader(ds, batch_size=self.batch_size, shuffle=True), ds
@@ -143,7 +170,7 @@ class LSTMTrainer:
 
         return pd.Series(profit, index=preds.index, name="profit")
     
-    def plot_profit(self, profit_series: pd.Series):
+    def plot_profit_basic_strategy(self, profit_series: pd.Series):
         """
         Plots daily profit and cumulative profit from the LSTM predictions.
         
@@ -221,12 +248,8 @@ class LSTMTrainer:
 
 if __name__ == "__main__":
     # 1) Load data
-    project_root = Path(__file__).resolve().parent.parent
-    df = pd.read_csv(
-        project_root / "data" / "processed_data" / "A_processed.csv",
-        index_col=0, parse_dates=True
-    )
-    series = df["Close"].dropna()
+    series = LSTMTrainer.load_series("A")['Close'].dropna()
+    print(series[0:5])
 
     # 2) Train LSTM
     trainer = LSTMTrainer(seq_len=9, hidden_size=50, lr=1e-3, batch_size=32)

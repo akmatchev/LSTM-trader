@@ -1,8 +1,39 @@
 import numpy as np
 import pandas as pd
 import pytest
+from models.lstm_trainer import LSTMTrainer
 from models.correlation_model import CorrelationModel
 
+## LSTM TRAINER TESTS ##
+
+def test_lstm_trainer_load_series():
+    # Test loading a single-column time series for a given ticker
+    lstm = LSTMTrainer()
+    series = lstm.load_series("AAPL")
+    print(series)
+    assert isinstance(series, pd.DataFrame)
+    assert "Close" in series.columns
+
+def test_lstm_trainer_file_not_found():
+    # Test loading a non-existent file
+    lstm = LSTMTrainer()
+    with pytest.raises(FileNotFoundError):
+        lstm.load_series("NON_EXISTENT_TICKER")
+
+## CORRELATION MODEL TESTS ##
+
+def test_correlation_model_load_series():
+    # Test loading a single-column time series for a given ticker
+    cm = CorrelationModel()
+    series = cm.load_series("AAPL")
+    assert isinstance(series, pd.DataFrame)
+    assert "Close" in series.columns
+
+def test_correlation_model_file_not_found():
+    # Test loading a non-existent file
+    cm = CorrelationModel()
+    with pytest.raises(FileNotFoundError):
+        cm.load_series("NON_EXISTENT_TICKER")
 
 def test_compute_correlations_basic():
     # A & B perfectly correlated, C perfectly anti-correlated
@@ -43,3 +74,6 @@ def test_reduce_dimensions_shape():
     cm = CorrelationModel(n_clusters=2)
     coords = cm.reduce_dimensions(data)
     assert coords.shape == (5, 2)
+
+if __name__ == "__main__":
+    pytest.main([__file__])
