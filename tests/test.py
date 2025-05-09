@@ -1,14 +1,14 @@
 import numpy as np
 import pandas as pd
 import pytest
-from models.lstm_trainer import LSTMTrainer
+from models.lstm_trainer import SimpleLSTMForecasterTrainer
 from models.correlation_model import CorrelationModel
 
 ## LSTM TRAINER TESTS ##
 
 def test_lstm_trainer_load_series():
     # Test loading a single-column time series for a given ticker
-    lstm = LSTMTrainer()
+    lstm = SimpleLSTMForecasterTrainer()
     series = lstm.load_series("AAPL")
     print(series)
     assert isinstance(series, pd.DataFrame)
@@ -16,7 +16,7 @@ def test_lstm_trainer_load_series():
 
 def test_lstm_trainer_file_not_found():
     # Test loading a non-existent file
-    lstm = LSTMTrainer()
+    lstm = SimpleLSTMForecasterTrainer()
     with pytest.raises(FileNotFoundError):
         lstm.load_series("NON_EXISTENT_TICKER")
 
