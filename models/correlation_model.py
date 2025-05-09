@@ -41,25 +41,25 @@ class CorrelationModel:
         """Apply PCA for dimensionality reduction."""
         return self.pca.fit_transform(data)
 
-    def forecast_prices(self, stock_data):
-        """Forecast future prices using LSTM."""
-        if isinstance(stock_data, (pd.Series, pd.DataFrame)):
-            data = stock_data.values[-10:]
-        else:
-            data = stock_data[-10:]
+    # def forecast_prices(self, stock_data):
+    #     """Forecast future prices using LSTM."""
+    #     if isinstance(stock_data, (pd.Series, pd.DataFrame)):
+    #         data = stock_data.values[-10:]
+    #     else:
+    #         data = stock_data[-10:]
         
-        data = data.reshape(-1, 1)
-        X = torch.FloatTensor(data).unsqueeze(0).to(self.device)
+    #     data = data.reshape(-1, 1)
+    #     X = torch.FloatTensor(data).unsqueeze(0).to(self.device)
         
-        optimizer = torch.optim.Adam(self.lstm.parameters(), lr=0.01)
-        loss_fn = nn.MSELoss()
-        for _ in range(50):
-            self.lstm.zero_grad()
-            pred = self.lstm(X[:, :-1, :])
-            loss = loss_fn(pred, X[:, -1:, :])
-            loss.backward()
-            optimizer.step()
+    #     optimizer = torch.optim.Adam(self.lstm.parameters(), lr=0.01)
+    #     loss_fn = nn.MSELoss()
+    #     for _ in range(50):
+    #         self.lstm.zero_grad()
+    #         pred = self.lstm(X[:, :-1, :])
+    #         loss = loss_fn(pred, X[:, -1:, :])
+    #         loss.backward()
+    #         optimizer.step()
         
-        with torch.no_grad():
-            forecast = self.lstm(X)
-        return forecast.cpu().numpy().flatten()
+    #     with torch.no_grad():
+    #         forecast = self.lstm(X)
+    #     return forecast.cpu().numpy().flatten()

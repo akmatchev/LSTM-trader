@@ -221,7 +221,7 @@ class LSTMTrainer:
 
 if __name__ == "__main__":
     # 1) Load data
-    project_root = Path(__file__).resolve().parents[2]
+    project_root = Path(__file__).resolve().parent.parent
     df = pd.read_csv(
         project_root / "data" / "processed_data" / "A_processed.csv",
         index_col=0, parse_dates=True
