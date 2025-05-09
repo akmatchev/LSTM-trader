@@ -5,7 +5,6 @@ from typing import Dict, Tuple
 import numpy as np
 import pandas as pd
 import yfinance as yf
-import praw
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s:%(message)s")
@@ -13,7 +12,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s:%(mess
 # Directory definitions
 RAW_DATA_DIR = "raw_data"
 PROCESSED_DATA_DIR = "processed_data"
-SENTIMENT_DATA_DIR = "sentiment_data"
 LSTM_DATA_DIR = "lstm_data"
 
 # Create directories if they don't exist
@@ -140,7 +138,6 @@ def process_stock_data(csv_paths_dict):
             df["MA50"] = df[price_col].rolling(window=50).mean()
             df["MA200"] = df[price_col].rolling(window=200).mean()
             processed_data[ticker] = df
-            returns_data[ticker] = df["Daily_Return"]
             # Save the processed data to CSV
             processed_file_path = os.path.join(PROCESSED_DATA_DIR, f"{ticker}_processed.csv")
             df.to_csv(processed_file_path)
@@ -275,53 +272,6 @@ def prepare_lstm_data_for_all_stocks(processed_data: Dict[str, pd.DataFrame],
         logging.info(f"Saved LSTM data for {ticker} to {lstm_file_path}")
     
     return lstm_data
-
-def fetch_sentiment_data(subreddit_name, query="", limit=100):
-    """
-    Fetch sentiment-related posts and comments from a given subreddit using PRAW.
-    This function retrieves posts matching an optional query term.
-
-    :param subreddit_name: Name of the subreddit (e.g., 'wallstreetbets').
-    :param query: Optional search query to filter posts (e.g., a specific stock ticker or sentiment term).
-    :param limit: Maximum number of posts to retrieve.
-    :return: List of dictionaries, each containing key information from a Reddit submission.
-    """
-    # Read credentials from environment variables (ensure these are set beforehand)
-    client_id = os.getenv("REDDIT_CLIENT_ID")
-    client_secret = os.getenv("REDDIT_CLIENT_SECRET")
-    user_agent = os.getenv("REDDIT_USER_AGENT", "StockSentimentAnalysis by /u/your_username")
-    
-    if not (client_id and client_secret):
-        logging.error("Missing Reddit API credentials. Please set REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET.")
-        return []
-
-    try:
-        reddit = praw.Reddit(client_id=client_id,
-                             client_secret=client_secret,
-                             user_agent=user_agent)
-        subreddit = reddit.subreddit(subreddit_name)
-        # Use Reddit's search API to retrieve posts by query.
-        posts = []
-        logging.info(f"Fetching up to {limit} posts from r/{subreddit_name} with query: '{query}'")
-        for submission in subreddit.search(query, limit=limit):
-            post_data = {
-                "title": submission.title,
-                "selftext": submission.selftext,
-                "score": submission.score,
-                "created": datetime.datetime.fromtimestamp(submission.created_utc),
-                "url": submission.url
-            }
-            posts.append(post_data)
-
-        # Save the sentiment posts as CSV
-        df_posts = pd.DataFrame(posts)
-        file_path = os.path.join(SENTIMENT_DATA_DIR, f"{subreddit_name}_sentiment_posts.csv")
-        df_posts.to_csv(file_path, index=False)
-        logging.info(f"Saved sentiment data to {file_path}")
-        return posts
-    except Exception as e:
-        logging.error("Error fetching sentiment data: %s", e)
-        return []
 
 def main():
     # -------------------------------
