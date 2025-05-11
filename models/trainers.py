@@ -8,6 +8,7 @@ from models.correlation_model import SimpleLSTMForecaster, StackedLSTMForecaster
 import torch.optim as optim
 import torch.nn as nn
 import matplotlib.pyplot as plt
+import random
 
 class SequenceDataset(Dataset):
     def __init__(self, series, seq_len=9):
@@ -56,7 +57,8 @@ class SimpleLSTMForecasterTrainer:
                  hidden_size: int = 50,
                  lr: float = 1e-3,
                  batch_size: int = 32,
-                 device: torch.device = None):
+                 device: torch.device = None,
+                 checkpoint_dir: Path = None):
         self.seq_len     = seq_len
         self.batch_size  = batch_size
         self.device      = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -64,6 +66,14 @@ class SimpleLSTMForecasterTrainer:
         self.optim       = torch.optim.Adam(self.model.parameters(), lr=lr)
         self.loss_fn     = torch.nn.MSELoss()
         self.loss_history = []
+
+        # Checkpoint setup
+        if checkpoint_dir is None:
+            here = Path(__file__).resolve().parent # .../models
+            checkpoint_dir = here.parent / "checkpoints" / "simple_lstm"
+        self.checkpoint_dir = checkpoint_dir
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        self.checkpoint_path = self.checkpoint_dir / f"model_seq{seq_len}_hidden{hidden_size}_lr{lr}_batch{batch_size}.pt"
 
     @staticmethod
     def load_series(ticker: str,
@@ -102,6 +112,10 @@ class SimpleLSTMForecasterTrainer:
         loader, dataset = self._make_loader(series)
         self.loss_history.clear()
 
+        if self.load_checkpoint():
+            print("✅ Model loaded from checkpoint, skipping training.")
+            return
+
         for epoch in range(1, epochs + 1):
             total_loss = 0.0
             self.model.train()
@@ -119,6 +133,51 @@ class SimpleLSTMForecasterTrainer:
             print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
 
         print("✅ Training complete")
+        self.save_checkpoint()
+
+    def retrain(self, series: pd.Series, epochs: int = 100) -> None:
+        """Forces retraining even if a checkpoint exists."""
+        loader, dataset = self._make_loader(series)
+        self.loss_history.clear() # Clear history for new training session
+
+        print(f"🔥 Starting forced retraining for {epochs} epochs...")
+        for epoch in range(1, epochs + 1):
+            total_loss = 0.0
+            self.model.train()
+            for Xb, yb in loader:
+                Xb, yb = Xb.to(self.device), yb.to(self.device)
+                self.optim.zero_grad()
+                pred = self.model(Xb)
+                loss = self.loss_fn(pred, yb)
+                loss.backward()
+                self.optim.step()
+                total_loss += loss.item() * Xb.size(0)
+
+            avg = total_loss / len(dataset)
+            self.loss_history.append(avg)
+            print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
+
+        print("✅ Retraining complete")
+        self.save_checkpoint()
+
+    def save_checkpoint(self):
+        print(f"💾 Saving checkpoint to {self.checkpoint_path}")
+        torch.save({
+            'model_state_dict': self.model.state_dict(),
+            'optimizer_state_dict': self.optim.state_dict(),
+            'loss_history': self.loss_history,
+        }, self.checkpoint_path)
+
+    def load_checkpoint(self) -> bool:
+        if self.checkpoint_path.exists():
+            print(f"💾 Loading checkpoint from {self.checkpoint_path}")
+            checkpoint = torch.load(self.checkpoint_path, map_location=self.device)
+            self.model.load_state_dict(checkpoint['model_state_dict'])
+            self.optim.load_state_dict(checkpoint['optimizer_state_dict'])
+            self.loss_history = checkpoint.get('loss_history', []) # For backward compatibility
+            print("✅ Checkpoint loaded")
+            return True
+        return False
 
     def evaluate(self, series: pd.Series):
         """
@@ -215,7 +274,7 @@ class SimpleLSTMForecasterTrainer:
                               price_series: pd.Series,
                               preds: pd.Series):
         """
-        Plots the model’s predicted change:
+        Plots the model's predicted change:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
@@ -266,6 +325,16 @@ class SimpleLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
+    def predict(self, series_data: pd.Series) -> pd.Series:
+        """
+        Predicts profits for the given series data.
+        This method is designed to be called by the Comparison class.
+        It assumes the model is already trained or will be trained/loaded by evaluate.
+        """
+        preds, _ = self.evaluate(series_data)
+        profit_series = self.compute_profit(series_data, preds)
+        return profit_series
+
 class StackedLSTMForecasterTrainer:
     def __init__(
         self,
@@ -275,7 +344,8 @@ class StackedLSTMForecasterTrainer:
         dropout: float = 0.2,
         lr: float = 1e-3,
         batch_size: int = 32,
-        device: torch.device = None
+        device: torch.device = None,
+        checkpoint_dir: Path = None
     ):
         self.seq_len = seq_len
         self.batch_size = batch_size
@@ -289,6 +359,14 @@ class StackedLSTMForecasterTrainer:
         self.optim = optim.Adam(self.model.parameters(), lr=lr)
         self.loss_fn = nn.MSELoss()
         self.loss_history = []
+
+        # Checkpoint setup
+        if checkpoint_dir is None:
+            here = Path(__file__).resolve().parent
+            checkpoint_dir = here.parent / "checkpoints" / "stacked_lstm"
+        self.checkpoint_dir = checkpoint_dir
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        self.checkpoint_path = self.checkpoint_dir / f"model_seq{seq_len}_hidden{hidden_size}_layers{num_layers}_drop{dropout}_lr{lr}_batch{batch_size}.pt"
 
     @staticmethod
     def load_series(ticker: str, data_dir: Path = None) -> pd.Series:
@@ -308,6 +386,11 @@ class StackedLSTMForecasterTrainer:
     def train(self, series: pd.Series, epochs: int = 100) -> None:
         loader, dataset = self._make_loader(series)
         self.loss_history.clear()
+
+        if self.load_checkpoint():
+            print("✅ Model loaded from checkpoint, skipping training.")
+            return
+
         for epoch in range(1, epochs + 1):
             total = 0.0
             self.model.train()
@@ -323,6 +406,49 @@ class StackedLSTMForecasterTrainer:
             self.loss_history.append(avg)
             print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
         print("✅ Training complete")
+        self.save_checkpoint()
+
+    def retrain(self, series: pd.Series, epochs: int = 100) -> None:
+        """Forces retraining even if a checkpoint exists."""
+        loader, dataset = self._make_loader(series)
+        self.loss_history.clear()
+
+        print(f"🔥 Starting forced retraining for {epochs} epochs...")
+        for epoch in range(1, epochs + 1):
+            total = 0.0
+            self.model.train()
+            for Xb, yb in loader:
+                Xb, yb = Xb.to(self.device), yb.to(self.device)
+                self.optim.zero_grad()
+                pred = self.model(Xb)
+                loss = self.loss_fn(pred, yb)
+                loss.backward()
+                self.optim.step()
+                total += loss.item() * Xb.size(0)
+            avg = total / len(dataset)
+            self.loss_history.append(avg)
+            print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
+        print("✅ Retraining complete")
+        self.save_checkpoint()
+
+    def save_checkpoint(self):
+        print(f"💾 Saving checkpoint to {self.checkpoint_path}")
+        torch.save({
+            'model_state_dict': self.model.state_dict(),
+            'optimizer_state_dict': self.optim.state_dict(),
+            'loss_history': self.loss_history,
+        }, self.checkpoint_path)
+
+    def load_checkpoint(self) -> bool:
+        if self.checkpoint_path.exists():
+            print(f"💾 Loading checkpoint from {self.checkpoint_path}")
+            checkpoint = torch.load(self.checkpoint_path, map_location=self.device)
+            self.model.load_state_dict(checkpoint['model_state_dict'])
+            self.optim.load_state_dict(checkpoint['optimizer_state_dict'])
+            self.loss_history = checkpoint.get('loss_history', [])
+            print("✅ Checkpoint loaded")
+            return True
+        return False
 
     def evaluate(self, series: pd.Series):
         ds = SequenceDataset(series, seq_len=self.seq_len)
@@ -361,6 +487,115 @@ class StackedLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
+    def plot_profit_basic_strategy(self, profit_series: pd.Series):
+        """
+        Plots daily profit and cumulative profit from the LSTM predictions.
+        
+        Args:
+            profit_series: pd.Series of per-day profit indexed by date.
+        """
+        cum_profit = profit_series.cumsum()
+
+        plt.figure()
+        plt.plot(profit_series.index, profit_series.values, label="Daily Profit")
+        plt.plot(cum_profit.index,     cum_profit.values,     label="Cumulative Profit")
+        plt.axhline(0, linestyle="--", linewidth=1)
+        plt.xlabel("Date")
+        plt.ylabel("Profit")
+        plt.title("LSTM Strategy Profit")
+        plt.legend()
+        plt.tight_layout()
+        plt.show()
+
+    def plot_predicted_change(self,
+                              price_series: pd.Series,
+                              preds: pd.Series):
+        """
+        Plots the model's predicted change:
+          Δhat_t = hat_p_t - p_{t-1}
+        for each date t in preds.index.
+        """
+        last_prices     = price_series.shift(1).reindex(preds.index)
+        predicted_diff  = preds - last_prices
+
+        plt.figure()
+        plt.plot(predicted_diff.index, predicted_diff.values)
+        plt.axhline(0, linestyle='--')
+        plt.xlabel("Date")
+        plt.ylabel("Predicted Change")
+        plt.title("LSTM Predicted Next-Day Change vs. Last-Day Price")
+        plt.tight_layout()
+        plt.show()
+
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+        """
+        Plots the stock price (left axis) and the cumulative profit (right axis)
+        on the same time axis, with different colors and legends.
+        """
+        cum_profit    = profit_series.cumsum()
+        aligned_price = price_series.reindex(cum_profit.index)
+
+        plt.figure()
+        ax1 = plt.gca()
+        ax1.plot(aligned_price.index,
+                aligned_price.values,
+                color="tab:blue",
+                label="Stock Price")
+        ax1.set_xlabel("Date")
+        ax1.set_ylabel("Price", color="tab:blue")
+        ax1.tick_params(axis="y", labelcolor="tab:blue")
+
+        ax2 = ax1.twinx()
+        ax2.plot(cum_profit.index,
+                cum_profit.values,
+                color="tab:orange",
+                label="Cumulative Profit")
+        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
+        ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes
+        lines_1, labels_1 = ax1.get_legend_handles_labels()
+        lines_2, labels_2 = ax2.get_legend_handles_labels()
+        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+
+        plt.title("Stock Price vs. Cumulative Profit")
+        plt.tight_layout()
+        plt.show()
+
+    def compute_profit(self,
+                       price_series: pd.Series,
+                       preds: pd.Series) -> pd.Series:
+        """
+        Given:
+          price_series: full pd.Series of actual prices (indexed by date)
+          preds:        predicted next-day prices, a pd.Series aligned by date
+        Returns:
+          profit_t = (p_t - p_{t-1}) if pred_t > p_{t-1},
+                     (p_{t-1} - p_t) otherwise,
+          as a pd.Series indexed by the same dates as preds.
+        """
+        # align last-day prices to each prediction date
+        last_prices = price_series.shift(1).reindex(preds.index)
+        actuals     = price_series.reindex(preds.index)
+
+        profit = np.where(
+            preds.values > last_prices.values,
+            actuals.values - last_prices.values,   # long
+            last_prices.values - actuals.values    # short
+        )
+
+        return pd.Series(profit, index=preds.index, name="profit")
+
+    def predict(self, series_data: pd.Series) -> pd.Series:
+        """
+        Predicts profits for the given series data.
+        This method is designed to be called by the Comparison class.
+        It assumes the model is already trained or will be trained/loaded by evaluate.
+        """
+        preds, _ = self.evaluate(series_data)
+        profit_series = self.compute_profit(series_data, preds)
+        return profit_series
+
 class BidirectionalLSTMForecasterTrainer:
     def __init__(
         self,
@@ -370,7 +605,8 @@ class BidirectionalLSTMForecasterTrainer:
         dropout: float = 0.0,
         lr: float = 1e-3,
         batch_size: int = 32,
-        device: torch.device = None
+        device: torch.device = None,
+        checkpoint_dir: Path = None
     ):
         self.seq_len = seq_len
         self.batch_size = batch_size
@@ -384,6 +620,14 @@ class BidirectionalLSTMForecasterTrainer:
         self.optim = optim.Adam(self.model.parameters(), lr=lr)
         self.loss_fn = nn.MSELoss()
         self.loss_history = []
+
+        # Checkpoint setup
+        if checkpoint_dir is None:
+            here = Path(__file__).resolve().parent
+            checkpoint_dir = here.parent / "checkpoints" / "bidirectional_lstm"
+        self.checkpoint_dir = checkpoint_dir
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        self.checkpoint_path = self.checkpoint_dir / f"model_seq{seq_len}_hidden{hidden_size}_layers{num_layers}_drop{dropout}_lr{lr}_batch{batch_size}.pt"
 
     @staticmethod
     def load_series(ticker: str, data_dir: Path = None) -> pd.Series:
@@ -403,6 +647,11 @@ class BidirectionalLSTMForecasterTrainer:
     def train(self, series: pd.Series, epochs: int = 100) -> None:
         loader, dataset = self._make_loader(series)
         self.loss_history.clear()
+
+        if self.load_checkpoint():
+            print("✅ Model loaded from checkpoint, skipping training.")
+            return
+
         for epoch in range(1, epochs + 1):
             total = 0.0
             self.model.train()
@@ -418,6 +667,49 @@ class BidirectionalLSTMForecasterTrainer:
             self.loss_history.append(avg)
             print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
         print("✅ Training complete")
+        self.save_checkpoint()
+
+    def retrain(self, series: pd.Series, epochs: int = 100) -> None:
+        """Forces retraining even if a checkpoint exists."""
+        loader, dataset = self._make_loader(series)
+        self.loss_history.clear()
+
+        print(f"🔥 Starting forced retraining for {epochs} epochs...")
+        for epoch in range(1, epochs + 1):
+            total = 0.0
+            self.model.train()
+            for Xb, yb in loader:
+                Xb, yb = Xb.to(self.device), yb.to(self.device)
+                self.optim.zero_grad()
+                pred = self.model(Xb)
+                loss = self.loss_fn(pred, yb)
+                loss.backward()
+                self.optim.step()
+                total += loss.item() * Xb.size(0)
+            avg = total / len(dataset)
+            self.loss_history.append(avg)
+            print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
+        print("✅ Retraining complete")
+        self.save_checkpoint()
+
+    def save_checkpoint(self):
+        print(f"💾 Saving checkpoint to {self.checkpoint_path}")
+        torch.save({
+            'model_state_dict': self.model.state_dict(),
+            'optimizer_state_dict': self.optim.state_dict(),
+            'loss_history': self.loss_history,
+        }, self.checkpoint_path)
+
+    def load_checkpoint(self) -> bool:
+        if self.checkpoint_path.exists():
+            print(f"💾 Loading checkpoint from {self.checkpoint_path}")
+            checkpoint = torch.load(self.checkpoint_path, map_location=self.device)
+            self.model.load_state_dict(checkpoint['model_state_dict'])
+            self.optim.load_state_dict(checkpoint['optimizer_state_dict'])
+            self.loss_history = checkpoint.get('loss_history', [])
+            print("✅ Checkpoint loaded")
+            return True
+        return False
 
     def evaluate(self, series: pd.Series):
         loader = DataLoader(SequenceDataset(series, seq_len=self.seq_len), batch_size=1, shuffle=False)
@@ -452,6 +744,115 @@ class BidirectionalLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
+    def plot_profit_basic_strategy(self, profit_series: pd.Series):
+        """
+        Plots daily profit and cumulative profit from the LSTM predictions.
+        
+        Args:
+            profit_series: pd.Series of per-day profit indexed by date.
+        """
+        cum_profit = profit_series.cumsum()
+
+        plt.figure()
+        plt.plot(profit_series.index, profit_series.values, label="Daily Profit")
+        plt.plot(cum_profit.index,     cum_profit.values,     label="Cumulative Profit")
+        plt.axhline(0, linestyle="--", linewidth=1)
+        plt.xlabel("Date")
+        plt.ylabel("Profit")
+        plt.title("LSTM Strategy Profit")
+        plt.legend()
+        plt.tight_layout()
+        plt.show()
+
+    def plot_predicted_change(self,
+                              price_series: pd.Series,
+                              preds: pd.Series):
+        """
+        Plots the model's predicted change:
+          Δhat_t = hat_p_t - p_{t-1}
+        for each date t in preds.index.
+        """
+        last_prices     = price_series.shift(1).reindex(preds.index)
+        predicted_diff  = preds - last_prices
+
+        plt.figure()
+        plt.plot(predicted_diff.index, predicted_diff.values)
+        plt.axhline(0, linestyle='--')
+        plt.xlabel("Date")
+        plt.ylabel("Predicted Change")
+        plt.title("LSTM Predicted Next-Day Change vs. Last-Day Price")
+        plt.tight_layout()
+        plt.show()
+
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+        """
+        Plots the stock price (left axis) and the cumulative profit (right axis)
+        on the same time axis, with different colors and legends.
+        """
+        cum_profit    = profit_series.cumsum()
+        aligned_price = price_series.reindex(cum_profit.index)
+
+        plt.figure()
+        ax1 = plt.gca()
+        ax1.plot(aligned_price.index,
+                aligned_price.values,
+                color="tab:blue",
+                label="Stock Price")
+        ax1.set_xlabel("Date")
+        ax1.set_ylabel("Price", color="tab:blue")
+        ax1.tick_params(axis="y", labelcolor="tab:blue")
+
+        ax2 = ax1.twinx()
+        ax2.plot(cum_profit.index,
+                cum_profit.values,
+                color="tab:orange",
+                label="Cumulative Profit")
+        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
+        ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes
+        lines_1, labels_1 = ax1.get_legend_handles_labels()
+        lines_2, labels_2 = ax2.get_legend_handles_labels()
+        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+
+        plt.title("Stock Price vs. Cumulative Profit")
+        plt.tight_layout()
+        plt.show()
+
+    def compute_profit(self,
+                       price_series: pd.Series,
+                       preds: pd.Series) -> pd.Series:
+        """
+        Given:
+          price_series: full pd.Series of actual prices (indexed by date)
+          preds:        predicted next-day prices, a pd.Series aligned by date
+        Returns:
+          profit_t = (p_t - p_{t-1}) if pred_t > p_{t-1},
+                     (p_{t-1} - p_t) otherwise,
+          as a pd.Series indexed by the same dates as preds.
+        """
+        # align last-day prices to each prediction date
+        last_prices = price_series.shift(1).reindex(preds.index)
+        actuals     = price_series.reindex(preds.index)
+
+        profit = np.where(
+            preds.values > last_prices.values,
+            actuals.values - last_prices.values,   # long
+            last_prices.values - actuals.values    # short
+        )
+
+        return pd.Series(profit, index=preds.index, name="profit")
+
+    def predict(self, series_data: pd.Series) -> pd.Series:
+        """
+        Predicts profits for the given series data.
+        This method is designed to be called by the Comparison class.
+        It assumes the model is already trained or will be trained/loaded by evaluate.
+        """
+        preds, _ = self.evaluate(series_data)
+        profit_series = self.compute_profit(series_data, preds)
+        return profit_series
+
 class Seq2SeqLSTMForecasterTrainer:
     def __init__(
         self,
@@ -463,7 +864,8 @@ class Seq2SeqLSTMForecasterTrainer:
         dropout: float = 0.0,
         lr: float = 1e-3,
         batch_size: int = 32,
-        device: torch.device = None
+        device: torch.device = None,
+        checkpoint_dir: Path = None
     ):
         self.seq_len = seq_len
         self.tgt_len = tgt_len
@@ -479,6 +881,14 @@ class Seq2SeqLSTMForecasterTrainer:
         self.optim = optim.Adam(self.model.parameters(), lr=lr)
         self.loss_fn = nn.MSELoss()
         self.loss_history = []
+
+        # Checkpoint setup
+        if checkpoint_dir is None:
+            here = Path(__file__).resolve().parent
+            checkpoint_dir = here.parent / "checkpoints" / "seq2seq_lstm"
+        self.checkpoint_dir = checkpoint_dir
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        self.checkpoint_path = self.checkpoint_dir / f"model_seq{seq_len}_tgt{tgt_len}_hidden{hidden_size}_enc{enc_layers}_dec{dec_layers}_drop{dropout}_lr{lr}_batch{batch_size}.pt"
 
     @staticmethod
     def load_series(ticker: str, data_dir: Path = None) -> pd.Series:
@@ -498,6 +908,11 @@ class Seq2SeqLSTMForecasterTrainer:
     def train(self, series: pd.Series, epochs: int = 50) -> None:
         loader, dataset = self._make_loader(series)
         self.loss_history.clear()
+
+        if self.load_checkpoint():
+            print("✅ Model loaded from checkpoint, skipping training.")
+            return
+
         for epoch in range(1, epochs + 1):
             total = 0.0
             self.model.train()
@@ -513,6 +928,49 @@ class Seq2SeqLSTMForecasterTrainer:
             self.loss_history.append(avg)
             print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
         print("✅ Training complete")
+        self.save_checkpoint()
+
+    def retrain(self, series: pd.Series, epochs: int = 50) -> None:
+        """Forces retraining even if a checkpoint exists."""
+        loader, dataset = self._make_loader(series)
+        self.loss_history.clear()
+
+        print(f"🔥 Starting forced retraining for {epochs} epochs...")
+        for epoch in range(1, epochs + 1):
+            total = 0.0
+            self.model.train()
+            for Xb, Yb in loader:
+                Xb, Yb = Xb.to(self.device), Yb.to(self.device)
+                self.optim.zero_grad()
+                pred = self.model(Xb, self.tgt_len, teacher_forcing_data=Yb)
+                loss = self.loss_fn(pred, Yb)
+                loss.backward()
+                self.optim.step()
+                total += loss.item() * Xb.size(0)
+            avg = total / len(dataset)
+            self.loss_history.append(avg)
+            print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
+        print("✅ Retraining complete")
+        self.save_checkpoint()
+
+    def save_checkpoint(self):
+        print(f"💾 Saving checkpoint to {self.checkpoint_path}")
+        torch.save({
+            'model_state_dict': self.model.state_dict(),
+            'optimizer_state_dict': self.optim.state_dict(),
+            'loss_history': self.loss_history,
+        }, self.checkpoint_path)
+
+    def load_checkpoint(self) -> bool:
+        if self.checkpoint_path.exists():
+            print(f"💾 Loading checkpoint from {self.checkpoint_path}")
+            checkpoint = torch.load(self.checkpoint_path, map_location=self.device)
+            self.model.load_state_dict(checkpoint['model_state_dict'])
+            self.optim.load_state_dict(checkpoint['optimizer_state_dict'])
+            self.loss_history = checkpoint.get('loss_history', [])
+            print("✅ Checkpoint loaded")
+            return True
+        return False
 
     def evaluate(self, series: pd.Series):
         ds = Seq2SeqDataset(series, src_len=self.seq_len, tgt_len=self.tgt_len)
@@ -554,6 +1012,124 @@ class Seq2SeqLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
+    def plot_profit_basic_strategy(self, profit_series: pd.Series):
+        """
+        Plots daily profit and cumulative profit from the LSTM predictions.
+        
+        Args:
+            profit_series: pd.Series of per-day profit indexed by date.
+        """
+        cum_profit = profit_series.cumsum()
+
+        plt.figure()
+        plt.plot(profit_series.index, profit_series.values, label="Daily Profit")
+        plt.plot(cum_profit.index,     cum_profit.values,     label="Cumulative Profit")
+        plt.axhline(0, linestyle="--", linewidth=1)
+        plt.xlabel("Date")
+        plt.ylabel("Profit")
+        plt.title("LSTM Strategy Profit")
+        plt.legend()
+        plt.tight_layout()
+        plt.show()
+
+    def plot_predicted_change(self,
+                              price_series: pd.Series,
+                              preds: pd.Series):
+        """
+        Plots the model's predicted change:
+          Δhat_t = hat_p_t - p_{t-1}
+        for each date t in preds.index.
+        """
+        last_prices     = price_series.shift(1).reindex(preds.index)
+        predicted_diff  = preds - last_prices
+
+        plt.figure()
+        plt.plot(predicted_diff.index, predicted_diff.values)
+        plt.axhline(0, linestyle='--')
+        plt.xlabel("Date")
+        plt.ylabel("Predicted Change")
+        plt.title("LSTM Predicted Next-Day Change vs. Last-Day Price")
+        plt.tight_layout()
+        plt.show()
+
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+        """
+        Plots the stock price (left axis) and the cumulative profit (right axis)
+        on the same time axis, with different colors and legends.
+        """
+        cum_profit    = profit_series.cumsum()
+        aligned_price = price_series.reindex(cum_profit.index)
+
+        plt.figure()
+        ax1 = plt.gca()
+        ax1.plot(aligned_price.index,
+                aligned_price.values,
+                color="tab:blue",
+                label="Stock Price")
+        ax1.set_xlabel("Date")
+        ax1.set_ylabel("Price", color="tab:blue")
+        ax1.tick_params(axis="y", labelcolor="tab:blue")
+
+        ax2 = ax1.twinx()
+        ax2.plot(cum_profit.index,
+                cum_profit.values,
+                color="tab:orange",
+                label="Cumulative Profit")
+        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
+        ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes
+        lines_1, labels_1 = ax1.get_legend_handles_labels()
+        lines_2, labels_2 = ax2.get_legend_handles_labels()
+        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+
+        plt.title("Stock Price vs. Cumulative Profit")
+        plt.tight_layout()
+        plt.show()
+
+    def compute_profit(self,
+                       price_series: pd.Series,
+                       preds: pd.Series) -> pd.Series:
+        """
+        Given:
+          price_series: full pd.Series of actual prices (indexed by date)
+          preds:        predicted next-day prices, a pd.Series aligned by date
+        Returns:
+          profit_t = (p_t - p_{t-1}) if pred_t > p_{t-1},
+                     (p_{t-1} - p_t) otherwise,
+          as a pd.Series indexed by the same dates as preds.
+        """
+        # align last-day prices to each prediction date
+        last_prices = price_series.shift(1).reindex(preds.index)
+        actuals     = price_series.reindex(preds.index)
+
+        profit = np.where(
+            preds.values > last_prices.values,
+            actuals.values - last_prices.values,   # long
+            last_prices.values - actuals.values    # short
+        )
+
+        return pd.Series(profit, index=preds.index, name="profit")
+
+    def predict(self, series_data: pd.Series) -> pd.Series:
+        """
+        Predicts profits for the given series data, using t+1 forecast for profit calculation.
+        This method is designed to be called by the Comparison class.
+        It assumes the model is already trained or will be trained/loaded by evaluate.
+        """
+        preds_df, _ = self.evaluate(series_data) # evaluate returns DataFrames
+        
+        # Use only the t+1 predictions for compute_profit, as it expects a Series
+        if 't+1' not in preds_df.columns:
+            series_name_for_warning = series_data.name if hasattr(series_data, 'name') else 'Unnamed Series'
+            print(f"Warning: 't+1' column not found in Seq2Seq predictions for {series_name_for_warning}. Returning empty profit series.")
+            return pd.Series(dtype=float, name="profit")
+            
+        preds_t_plus_1 = preds_df['t+1']
+        
+        profit_series = self.compute_profit(series_data, preds_t_plus_1)
+        return profit_series
+
 class AttentionLSTMForecasterTrainer:
     def __init__(
         self,
@@ -563,7 +1139,8 @@ class AttentionLSTMForecasterTrainer:
         dropout: float = 0.0,
         lr: float = 1e-3,
         batch_size: int = 32,
-        device: torch.device = None
+        device: torch.device = None,
+        checkpoint_dir: Path = None
     ):
         self.seq_len = seq_len
         self.batch_size = batch_size
@@ -577,6 +1154,15 @@ class AttentionLSTMForecasterTrainer:
         self.optim = optim.Adam(self.model.parameters(), lr=lr)
         self.loss_fn = nn.MSELoss()
         self.loss_history = []
+
+        # Checkpoint setup
+        if checkpoint_dir is None:
+            here = Path(__file__).resolve().parent
+            checkpoint_dir = here.parent / "checkpoints" / "attention_lstm"
+        self.checkpoint_dir = checkpoint_dir
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        # Simplified checkpoint name for attention, assuming num_layers is main differentiator other than seq/hidden/lr/batch
+        self.checkpoint_path = self.checkpoint_dir / f"model_seq{seq_len}_hidden{hidden_size}_layers{num_layers}_drop{dropout}_lr{lr}_batch{batch_size}.pt"
 
     @staticmethod
     def load_series(ticker: str, data_dir: Path = None) -> pd.Series:
@@ -595,6 +1181,11 @@ class AttentionLSTMForecasterTrainer:
     def train(self, series: pd.Series, epochs: int = 100) -> None:
         loader, dataset = self._make_loader(series)
         self.loss_history.clear()
+
+        if self.load_checkpoint():
+            print("✅ Model loaded from checkpoint, skipping training.")
+            return
+
         for epoch in range(1, epochs + 1):
             total = 0.0
             self.model.train()
@@ -610,6 +1201,49 @@ class AttentionLSTMForecasterTrainer:
             self.loss_history.append(avg)
             print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
         print("✅ Training complete")
+        self.save_checkpoint()
+
+    def retrain(self, series: pd.Series, epochs: int = 100) -> None:
+        """Forces retraining even if a checkpoint exists."""
+        loader, dataset = self._make_loader(series)
+        self.loss_history.clear()
+
+        print(f"🔥 Starting forced retraining for {epochs} epochs...")
+        for epoch in range(1, epochs + 1):
+            total = 0.0
+            self.model.train()
+            for Xb, yb in loader:
+                Xb, yb = Xb.to(self.device), yb.to(self.device)
+                self.optim.zero_grad()
+                pred = self.model(Xb)
+                loss = self.loss_fn(pred, yb)
+                loss.backward()
+                self.optim.step()
+                total += loss.item() * Xb.size(0)
+            avg = total / len(dataset)
+            self.loss_history.append(avg)
+            print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
+        print("✅ Retraining complete")
+        self.save_checkpoint()
+
+    def save_checkpoint(self):
+        print(f"💾 Saving checkpoint to {self.checkpoint_path}")
+        torch.save({
+            'model_state_dict': self.model.state_dict(),
+            'optimizer_state_dict': self.optim.state_dict(),
+            'loss_history': self.loss_history,
+        }, self.checkpoint_path)
+
+    def load_checkpoint(self) -> bool:
+        if self.checkpoint_path.exists():
+            print(f"💾 Loading checkpoint from {self.checkpoint_path}")
+            checkpoint = torch.load(self.checkpoint_path, map_location=self.device)
+            self.model.load_state_dict(checkpoint['model_state_dict'])
+            self.optim.load_state_dict(checkpoint['optimizer_state_dict'])
+            self.loss_history = checkpoint.get('loss_history', [])
+            print("✅ Checkpoint loaded")
+            return True
+        return False
 
     def evaluate(self, series: pd.Series):
         loader = DataLoader(SequenceDataset(series, seq_len=self.seq_len), batch_size=1, shuffle=False)
@@ -644,6 +1278,114 @@ class AttentionLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
+    def plot_profit_basic_strategy(self, profit_series: pd.Series):
+        """
+        Plots daily profit and cumulative profit from the LSTM predictions.
+        
+        Args:
+            profit_series: pd.Series of per-day profit indexed by date.
+        """
+        cum_profit = profit_series.cumsum()
+
+        plt.figure()
+        plt.plot(profit_series.index, profit_series.values, label="Daily Profit")
+        plt.plot(cum_profit.index,     cum_profit.values,     label="Cumulative Profit")
+        plt.axhline(0, linestyle="--", linewidth=1)
+        plt.xlabel("Date")
+        plt.ylabel("Profit")
+        plt.title("LSTM Strategy Profit")
+        plt.legend()
+        plt.tight_layout()
+        plt.show()
+
+    def plot_predicted_change(self,
+                              price_series: pd.Series,
+                              preds: pd.Series):
+        """
+        Plots the model's predicted change:
+          Δhat_t = hat_p_t - p_{t-1}
+        for each date t in preds.index.
+        """
+        last_prices     = price_series.shift(1).reindex(preds.index)
+        predicted_diff  = preds - last_prices
+
+        plt.figure()
+        plt.plot(predicted_diff.index, predicted_diff.values)
+        plt.axhline(0, linestyle='--')
+        plt.xlabel("Date")
+        plt.ylabel("Predicted Change")
+        plt.title("LSTM Predicted Next-Day Change vs. Last-Day Price")
+        plt.tight_layout()
+        plt.show()
+
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+        """
+        Plots the stock price (left axis) and the cumulative profit (right axis)
+        on the same time axis, with different colors and legends.
+        """
+        cum_profit    = profit_series.cumsum()
+        aligned_price = price_series.reindex(cum_profit.index)
+
+        plt.figure()
+        ax1 = plt.gca()
+        ax1.plot(aligned_price.index,
+                aligned_price.values,
+                color="tab:blue",
+                label="Stock Price")
+        ax1.set_xlabel("Date")
+        ax1.set_ylabel("Price", color="tab:blue")
+        ax1.tick_params(axis="y", labelcolor="tab:blue")
+
+        ax2 = ax1.twinx()
+        ax2.plot(cum_profit.index,
+                cum_profit.values,
+                color="tab:orange",
+                label="Cumulative Profit")
+        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
+        ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes
+        lines_1, labels_1 = ax1.get_legend_handles_labels()
+        lines_2, labels_2 = ax2.get_legend_handles_labels()
+        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+
+        plt.title("Stock Price vs. Cumulative Profit")
+        plt.tight_layout()
+        plt.show()
+    
+    def compute_profit(self,
+                       price_series: pd.Series,
+                       preds: pd.Series) -> pd.Series:
+        """
+        Given:
+          price_series: full pd.Series of actual prices (indexed by date)
+          preds:        predicted next-day prices, a pd.Series aligned by date
+        Returns:
+          profit_t = (p_t - p_{t-1}) if pred_t > p_{t-1},
+                     (p_{t-1} - p_t) otherwise,
+          as a pd.Series indexed by the same dates as preds.
+        """
+        # align last-day prices to each prediction date
+        last_prices = price_series.shift(1).reindex(preds.index)
+        actuals     = price_series.reindex(preds.index)
+
+        profit = np.where(
+            preds.values > last_prices.values,
+            actuals.values - last_prices.values,   # long
+            last_prices.values - actuals.values    # short
+        )
+
+        return pd.Series(profit, index=preds.index, name="profit")
+
+    def predict(self, series_data: pd.Series) -> pd.Series:
+        """
+        Predicts profits for the given series data.
+        This method is designed to be called by the Comparison class.
+        It assumes the model is already trained or will be trained/loaded by evaluate.
+        """
+        preds, _ = self.evaluate(series_data)
+        profit_series = self.compute_profit(series_data, preds)
+        return profit_series
 
 class Examples:
     def simple_forecaster_example():
@@ -659,7 +1401,7 @@ class Examples:
         profit_series     = trainer.compute_profit(series, preds)
 
         # 4) Plot results
-        trainer.plot_profit(profit_series)
+        trainer.plot_profit_basic_strategy(profit_series)
         trainer.plot_predicted_change(series, preds)
 
         trainer.plot_price_vs_cum_profit(series, profit_series)
@@ -677,7 +1419,7 @@ class Examples:
         profit_series     = trainer.compute_profit(series, preds)
 
         # 4) Plot results
-        trainer.plot_profit(profit_series)
+        trainer.plot_profit_basic_strategy(profit_series)
         trainer.plot_predicted_change(series, preds)
 
         trainer.plot_price_vs_cum_profit(series, profit_series)
@@ -695,7 +1437,7 @@ class Examples:
         profit_series     = trainer.compute_profit(series, preds)
 
         # 4) Plot results
-        trainer.plot_profit(profit_series)
+        trainer.plot_profit_basic_strategy(profit_series)
         trainer.plot_predicted_change(series, preds)
 
         trainer.plot_price_vs_cum_profit(series, profit_series)
@@ -727,12 +1469,220 @@ class Examples:
         profit_series     = trainer.compute_profit(series, preds)
 
         # 4) Plot results
-        trainer.plot_profit(profit_series)
+        trainer.plot_profit_basic_strategy(profit_series)
         trainer.plot_predicted_change(series, preds)
 
         trainer.plot_price_vs_cum_profit(series, profit_series)
 
-if __name__ == "__main__":
-    # 1) Load data
-    Examples.attention_forecaster_example()
+class Comparison:
+    def __init__(self, series_list, model_list, model_names=None, series_names=None):
+        """
+        Initializes the Comparison class.
 
+        Args:
+            series_list (list): A list of time series data. Each element is expected
+                                to be in a format that the provided models' 
+                                predict() method can process.
+            model_list (list): A list of trained model objects. Each model must have a
+                               predict(series_data) method that returns a sequence
+                               (list or 1D NumPy array) of profit values for that series.
+            model_names (list, optional): A list of names for the models. If None,
+                                          models will be named "Model 1", "Model 2", etc.
+                                          Defaults to None.
+            series_names (list, optional): A list of names for the series. If None,
+                                           series will be named "Series 1", "Series 2", etc.
+                                           Defaults to None.
+        """
+        if not isinstance(series_list, list) or not isinstance(model_list, list):
+            raise TypeError("series_list and model_list must be lists.")
+
+        self.series_list = series_list
+        self.model_list = model_list
+
+        if model_names:
+            if not isinstance(model_names, list) or len(model_names) != len(self.model_list):
+                raise ValueError("model_names must be a list of the same length as model_list.")
+            self.model_names = model_names
+        else:
+            self.model_names = [f"Model {i+1}" for i in range(len(self.model_list))]
+
+        if series_names:
+            if not isinstance(series_names, list) or len(series_names) != len(self.series_list):
+                raise ValueError("series_names must be a list of the same length as series_list.")
+            self.series_names = series_names
+        else:
+            self.series_names = [f"Series {i+1}" for i in range(len(self.series_list))]
+
+    def _get_profits_for_model_series(self, model, series_data, model_name, series_name):
+        """
+        Internal helper to get profits from a model for a series and handle errors.
+        Assumes model.predict(series_data) returns a sequence of profits.
+        """
+        if not hasattr(model, 'predict'):
+            print(f"Warning: Model '{model_name}' does not have a 'predict' method. Skipping for series '{series_name}'.")
+            return None
+
+        try:
+            profit_sequence = model.predict(series_data)
+
+            if not (isinstance(profit_sequence, (list, tuple)) or
+                    (hasattr(profit_sequence, 'shape') and hasattr(profit_sequence, 'ndim') and profit_sequence.ndim == 1)):
+                print(f"Warning: predict() for model '{model_name}' on series '{series_name}' "
+                      f"did not return a 1D sequence of profits. Got: {type(profit_sequence)}. Skipping.")
+                return None
+            
+            if len(profit_sequence) == 0:
+                print(f"Warning: predict() for model '{model_name}' on series '{series_name}' "
+                      f"returned an empty profit sequence. Skipping.")
+                return None
+
+            return np.asarray(profit_sequence) # Ensure it's a numpy array
+        except Exception as e:
+            print(f"Error during model '{model_name}'.predict() on series '{series_name}': {e}. Skipping.")
+            return None
+
+    def plot_average_profit_comparison(self):
+        """
+        Generates and displays a chart comparing models' running average profits 
+        over time for each series.
+
+        For each series, a subplot is created. In each subplot, lines represent 
+        different models, showing their running average profit over the time steps 
+        of the series.
+
+        Returns:
+            matplotlib.figure.Figure: The figure object containing the plots.
+        """
+        num_series = len(self.series_list)
+        num_models = len(self.model_list)
+
+        if num_series == 0:
+            print("No series provided to plot.")
+            return None
+        if num_models == 0:
+            print("No models provided to plot.")
+            return None
+
+        fig, axes = plt.subplots(num_series, 1, figsize=(12, 6 * num_series), squeeze=False)
+
+        for i, series_data in enumerate(self.series_list):
+            ax = axes[i, 0] # Get the specific axis for this subplot
+            current_series_name = self.series_names[i]
+            ax.set_title(f"Model Average Profit Comparison on {current_series_name}")
+            ax.set_xlabel("Time Step")
+            ax.set_ylabel("Running Average Profit")
+
+            plotted_anything_on_axis = False
+            for j, model in enumerate(self.model_list):
+                model_name = self.model_names[j]
+
+                profits_at_each_step = self._get_profits_for_model_series(model, series_data, model_name, current_series_name)
+
+                if profits_at_each_step is not None and len(profits_at_each_step) > 0:
+                    time_steps = np.arange(1, len(profits_at_each_step) + 1)
+                    cumulative_profits = np.cumsum(profits_at_each_step)
+                    running_average_profits = cumulative_profits / time_steps
+                    
+                    ax.plot(time_steps, running_average_profits, label=model_name)
+                    plotted_anything_on_axis = True
+            
+            if plotted_anything_on_axis:
+                ax.legend()
+            else:
+                ax.text(0.5, 0.5, "No data to plot for this series.", 
+                        horizontalalignment='center', verticalalignment='center', 
+                        transform=ax.transAxes)
+            ax.grid(True)
+
+        plt.tight_layout()
+        plt.show()
+        
+        return fig
+
+if __name__ == "__main__":
+    # 1. Determine data_dir for processed data
+    here = Path(__file__).resolve().parent
+    data_dir = here.parent / "data" / "processed_data"
+
+    # 2. Get all available tickers
+    all_ticker_files = list(data_dir.glob("*_processed.csv"))
+    all_tickers = sorted([f.stem.replace("_processed", "") for f in all_ticker_files])
+
+    if not all_tickers:
+        print("No processed ticker data found in {data_dir}. Exiting.")
+        # import sys; sys.exit() # Consider exiting if no data
+
+    # 3. Select 3 random tickers (or fewer if not enough)
+    num_to_select = min(3, len(all_tickers))
+    
+    if num_to_select < 1:
+        print("Not enough tickers to run comparison (need at least 1). Exiting.")
+        # import sys; sys.exit()
+    else:
+        selected_tickers = random.sample(all_tickers, num_to_select)
+        print(f"Selected tickers for comparison: {selected_tickers}")
+
+        # 4. Load series data for these tickers
+        comparison_series_list = []
+        series_names = []
+        for ticker in selected_tickers:
+            try:
+                df = SimpleLSTMForecasterTrainer.load_series(ticker, data_dir=data_dir)
+                if 'Close' in df.columns:
+                    series = df['Close'].dropna()
+                    if not series.empty:
+                        comparison_series_list.append(series)
+                        series_names.append(ticker)
+                    else:
+                        print(f"Warning: 'Close' series for {ticker} is empty after dropna. Skipping.")
+                else:
+                    print(f"Warning: 'Close' column not found for {ticker}. Skipping.")
+            except FileNotFoundError:
+                print(f"Warning: Data file for ticker {ticker} not found. Skipping.")
+            except Exception as e:
+                print(f"Warning: Error loading series for {ticker}: {e}. Skipping.")
+        
+        if not comparison_series_list:
+            print("No valid series data loaded for comparison. Exiting.")
+            # import sys; sys.exit()
+        elif len(comparison_series_list) < num_to_select:
+             print(f"Warning: Could only load {len(comparison_series_list)} out of {num_to_select} initially selected tickers.")
+
+        if comparison_series_list: # Proceed only if at least one series was loaded
+
+            simple_trainer = SimpleLSTMForecasterTrainer(seq_len=9, hidden_size=50, lr=1e-3, batch_size=32)
+            stacked_trainer = StackedLSTMForecasterTrainer(seq_len=9, hidden_size=50, num_layers=3, dropout=0.2, lr=1e-3, batch_size=32)
+            bidir_trainer = BidirectionalLSTMForecasterTrainer(seq_len=9, hidden_size=50, num_layers=1, dropout=0.0, lr=1e-3, batch_size=32)
+            seq2seq_trainer = Seq2SeqLSTMForecasterTrainer(seq_len=9, tgt_len=3, hidden_size=64, enc_layers=1, dec_layers=1, dropout=0.0, lr=1e-3, batch_size=32)
+            attention_trainer = AttentionLSTMForecasterTrainer(seq_len=9, hidden_size=50, num_layers=1, dropout=0.0, lr=1e-3, batch_size=32)
+
+            master_model_list = [
+                simple_trainer,
+                stacked_trainer,
+                bidir_trainer,
+                seq2seq_trainer,
+                attention_trainer
+            ]
+            model_display_names = [
+                "Simple LSTM",
+                "Stacked LSTM",
+                "Bidirectional LSTM",
+                "Seq2Seq LSTM (t+1 profit)",
+                "Attention LSTM"
+            ]
+
+            # 6. Create Comparison object and plot
+            print("Initializing Comparison class...")
+            comparator = Comparison(
+                series_list=comparison_series_list,
+                model_list=master_model_list,
+                series_names=series_names, # Use the names of successfully loaded series
+                model_names=model_display_names
+            )
+
+            print("Plotting average profit comparison...")
+            comparator.plot_average_profit_comparison()
+            
+            print("Comparison script finished.")
+        else:
+            print("No series data available to proceed with comparison. Exiting.")

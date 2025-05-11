@@ -4,7 +4,7 @@ import yfinance as yf
 import os
 from datetime import datetime
 from models.correlation_model import CorrelationModel
-from models.sentiment_model import SentimentModel
+from models.sentiment_model import EnhancedSentimentModel
 from models.trading_signal_model import TradingSignalModel
 from matplotlib import pyplot as plt
 from tests.backtest import Backtest
@@ -49,7 +49,7 @@ def main(args):
     sentiment_data = load_sentiment_data(args.sentiment_file)
 
     corr_model = CorrelationModel(n_clusters=3)
-    sent_model = SentimentModel()
+    sent_model = EnhancedSentimentModel()
     trade_model = TradingSignalModel(corr_model, sent_model, variant=args.variant)
 
     backtest = Backtest(stock_data, sentiment_data, time_horizon=args.horizon, initial_cash=10000)

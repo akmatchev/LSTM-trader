@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 from models.trading_signal_model import TradingSignalModel
 from models.correlation_model import CorrelationModel
-from models.sentiment_model import SentimentModel
+from models.sentiment_model import EnhancedSentimentModel
 
 class Backtest:
     def __init__(self, stock_data, sentiment_data, initial_cash=10000, time_horizon='daily'):
@@ -29,7 +29,7 @@ class Backtest:
     def run(self):
         """Run backtest over the data with specified time horizon."""
         corr_model = CorrelationModel()
-        sent_model = SentimentModel()
+        sent_model = EnhancedSentimentModel()
         trade_model = TradingSignalModel(corr_model, sent_model, variant='full')
 
         for i, date in enumerate(self.stock_data.index[1:], 1):
