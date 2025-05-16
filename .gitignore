@@ -4,3 +4,5 @@ export.py
 codebase.txt
 .pytest_cache
 __pycache__
+json_to_notebook.py
+json_finbert_trainer.json
