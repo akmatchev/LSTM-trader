@@ -148,7 +148,7 @@ class EnhancedSentimentModel:
             scores.append(score)
         return scores
     
-    def fine_tune(self, train_dataset: FinanceTextDataset, val_dataset: FinanceTextDataset,
+    def fine_tune(self, train_dataset, val_dataset,
                   output_dir: str, epochs: int = 3, batch_size: int = 16, 
                   learning_rate: float = 2e-5, warmup_steps: int = 100,
                   gradient_accumulation_steps: int = 1,
@@ -402,7 +402,7 @@ class EnhancedSentimentModel:
         return pd.DataFrame(results)
 
 
-# Helper functions for data processing
+# Helper functions for data processing, used in finetuning notebook
 
 def preprocess_reddit_data(df: pd.DataFrame) -> pd.DataFrame:
     """
@@ -466,46 +466,6 @@ def split_data_for_training(df: pd.DataFrame, train_ratio: float = 0.8,
     test_df = df[val_end:].copy()
     
     return train_df, val_df, test_df
-
-def create_datasets_from_dataframes(
-    train_df: pd.DataFrame, 
-    val_df: pd.DataFrame, 
-    test_df: pd.DataFrame, 
-    tokenizer: BertTokenizer, 
-    text_column: str = 'full_text',
-    label_column: str = 'label'
-) -> Tuple[FinanceTextDataset, FinanceTextDataset, FinanceTextDataset]:
-    """
-    Create datasets from DataFrames for fine-tuning.
-    
-    :param train_df: Training DataFrame
-    :param val_df: Validation DataFrame
-    :param test_df: Test DataFrame
-    :param tokenizer: BERT tokenizer
-    :param text_column: Name of text column
-    :param label_column: Name of label column
-    :return: Tuple of (train_dataset, val_dataset, test_dataset)
-    """
-    # Create datasets
-    train_dataset = FinanceTextDataset(
-        train_df[text_column].tolist(),
-        train_df[label_column].tolist(),
-        tokenizer
-    )
-    
-    val_dataset = FinanceTextDataset(
-        val_df[text_column].tolist(),
-        val_df[label_column].tolist(),
-        tokenizer
-    )
-    
-    test_dataset = FinanceTextDataset(
-        test_df[text_column].tolist(),
-        test_df[label_column].tolist(),
-        tokenizer
-    )
-    
-    return train_dataset, val_dataset, test_dataset
 
 def auto_label_in_chunks(model, data_dict, chunk_size=5000, confidence_threshold=0.8):
     """
