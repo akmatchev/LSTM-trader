@@ -93,3 +93,5 @@ This project is standalone and does not directly overlap with other coursework o
 4. Alpha Vantage API Documentation:[ https://www.alphavantage.co/documentation/](https://www.alphavantage.co/documentation/)
 
 5. Hugging Face NLP Models:[ https://huggingface.co/models](https://huggingface.co/models)
+
+6. Reddit Sentiment Data: [https://www.kaggle.com/datasets/justinmiller/reddit-pennystock-data/data](https://www.kaggle.com/datasets/justinmiller/reddit-pennystock-data/data)
