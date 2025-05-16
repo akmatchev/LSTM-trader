@@ -5,7 +5,10 @@ from transformers import (
     BertForSequenceClassification, 
     TrainingArguments, 
     Trainer,
-    EarlyStoppingCallback
+    EarlyStoppingCallback,
+    TrainerCallback, 
+    TrainerState, 
+    TrainerControl
 )
 from torch.utils.data import Dataset, DataLoader
 import pandas as pd
@@ -14,37 +17,62 @@ from sklearn.metrics import accuracy_score, precision_recall_fscore_support
 import logging
 import os
 import json
+import time
+from datetime import timedelta
+import re
 from typing import Dict, List, Tuple, Optional
 
-class FinanceTextDataset(Dataset):
-    """Custom dataset for fine-tuning FinBERT."""
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s'
+)
+
+class DetailedCheckpointCallback(TrainerCallback):
+    """Callback for saving checkpoints with additional metrics and timing information."""
     
-    def __init__(self, texts: List[str], labels: List[int], tokenizer, max_length: int = 512):
-        self.texts = texts
-        self.labels = labels
-        self.tokenizer = tokenizer
-        self.max_length = max_length
-    
-    def __len__(self):
-        return len(self.texts)
-    
-    def __getitem__(self, idx):
-        text = str(self.texts[idx])
-        label = self.labels[idx]
+    def __init__(self, save_interval=30, patience=3):
+        self.save_interval = save_interval  # Minutes between checkpoints
+        self.last_save_time = time.time()
+        self.best_eval_loss = float('inf')
+        self.patience_counter = 0
+        self.patience = patience
         
-        encoding = self.tokenizer(
-            text,
-            truncation=True,
-            max_length=self.max_length,
-            padding='max_length',
-            return_tensors='pt'
-        )
+    def on_step_end(self, args, state: TrainerState, control: TrainerControl, **kwargs):
+        # Save checkpoint based on time
+        if (time.time() - self.last_save_time) / 60 > self.save_interval:
+            control.should_save = True
+            self.last_save_time = time.time()
+            
+        return control
         
-        return {
-            'input_ids': encoding['input_ids'].flatten(),
-            'attention_mask': encoding['attention_mask'].flatten(),
-            'labels': torch.tensor(label, dtype=torch.long)
-        }
+    def on_evaluate(self, args, state: TrainerState, control: TrainerControl, metrics=None, **kwargs):
+        # Check for improvement
+        if metrics and 'eval_loss' in metrics:
+            if metrics['eval_loss'] < self.best_eval_loss:
+                self.best_eval_loss = metrics['eval_loss']
+                self.patience_counter = 0
+                
+                # Save best model with special tag
+                output_dir = f"{args.output_dir}/best_model_{state.global_step}"
+                kwargs['model'].save_pretrained(output_dir)
+                
+                # Check if tokenizer is available in kwargs
+                if 'tokenizer' in kwargs and kwargs['tokenizer'] is not None:
+                    kwargs['tokenizer'].save_pretrained(output_dir)
+                
+                # Save metrics json
+                with open(f"{output_dir}/metrics.json", 'w') as f:
+                    json.dump(metrics, f, indent=2)
+                
+                logging.info(f"New best model saved at step {state.global_step} with eval_loss: {metrics['eval_loss']:.4f}")
+            else:
+                self.patience_counter += 1
+                
+            # Log patience counter
+            logging.info(f"Patience: {self.patience_counter}/{self.patience}")
+            
+        return control
 
 class EnhancedSentimentModel:
     """Sentiment analysis model with fine-tuning capabilities."""
@@ -122,9 +150,13 @@ class EnhancedSentimentModel:
     
     def fine_tune(self, train_dataset: FinanceTextDataset, val_dataset: FinanceTextDataset,
                   output_dir: str, epochs: int = 3, batch_size: int = 16, 
-                  learning_rate: float = 2e-5, warmup_steps: int = 100):
+                  learning_rate: float = 2e-5, warmup_steps: int = 100,
+                  gradient_accumulation_steps: int = 1,
+                  checkpoint_interval: int = 30,  # Minutes
+                  fp16: bool = True,  # Mixed precision training
+                  resume_from_checkpoint: Optional[str] = None):
         """
-        Fine-tune the model on custom financial data.
+        Fine-tune the model on custom financial data with enhanced checkpointing.
         
         :param train_dataset: Training dataset
         :param val_dataset: Validation dataset
@@ -133,10 +165,15 @@ class EnhancedSentimentModel:
         :param batch_size: Training batch size
         :param learning_rate: Learning rate
         :param warmup_steps: Number of warmup steps
+        :param gradient_accumulation_steps: Number of steps to accumulate gradients
+        :param checkpoint_interval: Save checkpoint every X minutes
+        :param fp16: Whether to use mixed precision training
+        :param resume_from_checkpoint: Path to checkpoint to resume from
+        :return: Trainer instance for further analysis
         """
         os.makedirs(output_dir, exist_ok=True)
         
-        # Training arguments
+        # Training arguments with GPU optimization
         training_args = TrainingArguments(
             output_dir=output_dir,
             num_train_epochs=epochs,
@@ -153,8 +190,13 @@ class EnhancedSentimentModel:
             load_best_model_at_end=True,
             metric_for_best_model="eval_loss",
             greater_is_better=False,
-            save_total_limit=2,
+            save_total_limit=5,  # Keep more checkpoints
             learning_rate=learning_rate,
+            fp16=fp16,  # Mixed precision training for GPU
+            gradient_accumulation_steps=gradient_accumulation_steps,  # Helps with memory issues
+            report_to="tensorboard",  # For visualization in notebooks
+            dataloader_num_workers=4,  # Parallel data loading
+            disable_tqdm=False,  # Show progress bars
         )
         
         # Custom metrics computation
@@ -172,25 +214,36 @@ class EnhancedSentimentModel:
                 'recall': recall
             }
         
-        # Initialize trainer
+        # Initialize trainer with custom checkpoint callback
+        checkpoint_callback = DetailedCheckpointCallback(save_interval=checkpoint_interval)
         trainer = Trainer(
             model=self.model,
             args=training_args,
             train_dataset=train_dataset,
             eval_dataset=val_dataset,
             compute_metrics=compute_metrics,
-            callbacks=[EarlyStoppingCallback(early_stopping_patience=3)]
+            callbacks=[
+                EarlyStoppingCallback(early_stopping_patience=3),
+                checkpoint_callback
+            ],
+            tokenizer=self.tokenizer  # Added for proper tokenizer saving
         )
         
         # Train the model
         logging.info("Starting fine-tuning...")
-        trainer.train()
         
-        # Save the fine-tuned model
-        trainer.save_model(output_dir)
-        self.tokenizer.save_pretrained(output_dir)
+        # Resume from checkpoint if provided
+        if resume_from_checkpoint:
+            trainer.train(resume_from_checkpoint=resume_from_checkpoint)
+        else:
+            trainer.train()
         
-        logging.info(f"Fine-tuning complete. Model saved to {output_dir}")
+        # Save the final model
+        trainer.save_model(os.path.join(output_dir, "final_model"))
+        self.tokenizer.save_pretrained(os.path.join(output_dir, "final_model"))
+        
+        logging.info(f"Fine-tuning complete. Final model saved to {output_dir}/final_model")
+        return trainer  # Return trainer for further analysis
     
     def load_fine_tuned_model(self, model_path: str):
         """
@@ -227,6 +280,62 @@ class EnhancedSentimentModel:
         df['prob_positive'] = probabilities[:, 2]
         
         return df
+    
+    def auto_label_data(self, df: pd.DataFrame, text_column: str = 'body', 
+                       confidence_threshold: float = 0.8) -> pd.DataFrame:
+        """
+        Automatically label data using the pre-trained model with confidence threshold.
+        
+        :param df: DataFrame containing Reddit posts
+        :param text_column: Column name containing the text to analyze
+        :param confidence_threshold: Minimum confidence threshold to assign a label
+        :return: DataFrame with added sentiment labels
+        """
+        texts = df[text_column].fillna('').tolist()
+        
+        # Get predictions and probabilities
+        predictions, probabilities = self.classify_sentiment(texts)
+        
+        # Get confidence scores (max probability)
+        confidence = np.max(probabilities, axis=1)
+        
+        # Add predictions to dataframe
+        df['predicted_sentiment'] = predictions
+        df['sentiment_confidence'] = confidence
+        
+        # Only assign label if confidence exceeds threshold
+        df['label'] = [pred if conf >= confidence_threshold else 1 for pred, conf in zip(predictions, confidence)]
+        df['is_confident'] = confidence >= confidence_threshold
+        
+        return df
+    
+    def create_balanced_dataset(self, df: pd.DataFrame, n_samples: int = 50000,
+                              min_confidence: float = 0.9) -> pd.DataFrame:
+        """
+        Create a balanced dataset for fine-tuning from auto-labeled data.
+        
+        :param df: DataFrame with auto-labeled sentiment
+        :param n_samples: Total number of samples to include
+        :param min_confidence: Minimum confidence to include a sample
+        :return: Balanced DataFrame for training
+        """
+        # Filter by confidence
+        confident_df = df[df['sentiment_confidence'] >= min_confidence].copy()
+        
+        # Get balanced samples from each class
+        samples_per_class = n_samples // 3
+        
+        balanced_data = []
+        for label in [0, 1, 2]:  # negative, neutral, positive
+            class_df = confident_df[confident_df['predicted_sentiment'] == label]
+            
+            # If not enough samples, take what's available
+            if len(class_df) <= samples_per_class:
+                balanced_data.append(class_df)
+            else:
+                balanced_data.append(class_df.sample(samples_per_class, random_state=42))
+        
+        return pd.concat(balanced_data).reset_index(drop=True)
     
     def aggregate_ticker_sentiment(self, df: pd.DataFrame, ticker: str) -> Dict:
         """
@@ -292,26 +401,91 @@ class EnhancedSentimentModel:
         
         return pd.DataFrame(results)
 
-# Helper function to create datasets from CSV files
-def create_datasets_from_csv(train_csv: str, val_csv: str, test_csv: str, 
-                           tokenizer: BertTokenizer, text_column: str = 'text',
-                           label_column: str = 'label') -> Tuple[FinanceTextDataset, FinanceTextDataset, FinanceTextDataset]:
+
+# Helper functions for data processing
+
+def preprocess_reddit_data(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Create datasets from CSV files for fine-tuning.
+    Preprocess Reddit data for sentiment analysis.
     
-    :param train_csv: Path to training CSV
-    :param val_csv: Path to validation CSV
-    :param test_csv: Path to test CSV
+    :param df: Raw Reddit dataframe
+    :return: Processed dataframe
+    """
+    # Basic cleaning
+    df = df.copy()
+    
+    # Handle missing values
+    if 'title' in df.columns:
+        df['title'] = df['title'].fillna('')
+    
+    if 'selftext' in df.columns:
+        df['selftext'] = df['selftext'].fillna('')
+    
+    # Combine title and selftext for submissions
+    if 'selftext' in df.columns and 'title' in df.columns:
+        df['full_text'] = df['title'] + " " + df['selftext']
+    elif 'body' in df.columns:
+        df['full_text'] = df['body']
+    elif 'title' in df.columns:
+        df['full_text'] = df['title']
+    
+    # Extract ticker mentions using regex (basic example)
+    ticker_pattern = r'\$([A-Z]{1,5})\b'
+    df['mentioned_tickers'] = df['full_text'].apply(
+        lambda x: re.findall(ticker_pattern, str(x))
+    )
+    
+    return df
+
+def split_data_for_training(df: pd.DataFrame, train_ratio: float = 0.8, 
+                          val_ratio: float = 0.1, test_ratio: float = 0.1, 
+                          random_state: int = 42) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """
+    Split data into train, validation, and test sets.
+    
+    :param df: DataFrame to split
+    :param train_ratio: Ratio for training set
+    :param val_ratio: Ratio for validation set
+    :param test_ratio: Ratio for test set
+    :param random_state: Random seed
+    :return: Tuple of (train_df, val_df, test_df)
+    """
+    assert train_ratio + val_ratio + test_ratio == 1.0, "Ratios must sum to 1"
+    
+    # Shuffle data
+    df = df.sample(frac=1, random_state=random_state).reset_index(drop=True)
+    
+    # Calculate split indices
+    n = len(df)
+    train_end = int(n * train_ratio)
+    val_end = train_end + int(n * val_ratio)
+    
+    # Split data
+    train_df = df[:train_end].copy()
+    val_df = df[train_end:val_end].copy()
+    test_df = df[val_end:].copy()
+    
+    return train_df, val_df, test_df
+
+def create_datasets_from_dataframes(
+    train_df: pd.DataFrame, 
+    val_df: pd.DataFrame, 
+    test_df: pd.DataFrame, 
+    tokenizer: BertTokenizer, 
+    text_column: str = 'full_text',
+    label_column: str = 'label'
+) -> Tuple[FinanceTextDataset, FinanceTextDataset, FinanceTextDataset]:
+    """
+    Create datasets from DataFrames for fine-tuning.
+    
+    :param train_df: Training DataFrame
+    :param val_df: Validation DataFrame
+    :param test_df: Test DataFrame
     :param tokenizer: BERT tokenizer
     :param text_column: Name of text column
     :param label_column: Name of label column
     :return: Tuple of (train_dataset, val_dataset, test_dataset)
     """
-    # Load datasets
-    train_df = pd.read_csv(train_csv)
-    val_df = pd.read_csv(val_csv)
-    test_df = pd.read_csv(test_csv)
-    
     # Create datasets
     train_dataset = FinanceTextDataset(
         train_df[text_column].tolist(),
@@ -333,39 +507,42 @@ def create_datasets_from_csv(train_csv: str, val_csv: str, test_csv: str,
     
     return train_dataset, val_dataset, test_dataset
 
-# Example usage function
-def main_finetune_example():
-    """Example of how to use the enhanced sentiment model for fine-tuning."""
+def auto_label_in_chunks(model, data_dict, chunk_size=5000, confidence_threshold=0.8):
+    """
+    Auto-label datasets in chunks to avoid memory issues.
     
-    # Initialize model
-    sentiment_model = EnhancedSentimentModel()
+    :param model: EnhancedSentimentModel instance
+    :param data_dict: Dictionary of DataFrames to label
+    :param chunk_size: Size of chunks to process
+    :param confidence_threshold: Confidence threshold for labeling
+    :return: Dictionary of labeled DataFrames
+    """
+    labeled_data = {}
     
-    # Create datasets (assuming you have prepared CSV files)
-    train_dataset, val_dataset, test_dataset = create_datasets_from_csv(
-        'sentiment_finetune_data/train.csv',
-        'sentiment_finetune_data/val.csv',
-        'sentiment_finetune_data/test.csv',
-        sentiment_model.tokenizer
-    )
-    
-    # Fine-tune the model
-    sentiment_model.fine_tune(
-        train_dataset=train_dataset,
-        val_dataset=val_dataset,
-        output_dir='models/finbert_finetuned',
-        epochs=3,
-        batch_size=16
-    )
-    
-    # Load the fine-tuned model
-    sentiment_model.load_fine_tuned_model('models/finbert_finetuned')
-    
-    # Analyze new data
-    reddit_df = pd.read_csv('sentiment_data/reddit_posts.csv')
-    analyzed_df = sentiment_model.analyze_reddit_data(reddit_df)
-    
-    # Get ticker-specific sentiment
-    tickers = ['AAPL', 'MSFT', 'GOOGL']
-    ticker_sentiment = sentiment_model.batch_analyze_tickers(analyzed_df, tickers)
-    
-    return ticker_sentiment
+    for name, df in data_dict.items():
+        logging.info(f"Auto-labeling {name}...")
+        chunks = []
+        
+        # Process in chunks
+        for i in range(0, len(df), chunk_size):
+            end_idx = min(i + chunk_size, len(df))
+            logging.info(f"  Processing chunk {i//chunk_size + 1}/{(len(df) + chunk_size - 1)//chunk_size}")
+            
+            chunk = df.iloc[i:end_idx].copy()
+            labeled_chunk = model.auto_label_data(
+                chunk, 
+                text_column='full_text', 
+                confidence_threshold=confidence_threshold
+            )
+            chunks.append(labeled_chunk)
+        
+        # Combine all chunks
+        labeled_data[name] = pd.concat(chunks).reset_index(drop=True)
+        
+        # Print statistics
+        confident_count = labeled_data[name]['is_confident'].sum()
+        total_count = len(labeled_data[name])
+        logging.info(f"  Confident samples: {confident_count} out of {total_count} ({confident_count/total_count*100:.2f}%)")
+        logging.info(f"  Label distribution: {labeled_data[name]['label'].value_counts().to_dict()}")
+        
+    return labeled_data
