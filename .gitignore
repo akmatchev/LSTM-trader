@@ -1,4 +1,5 @@
 venv
+reddit_token.py
 export.py
 codebase.txt
 .pytest_cache
