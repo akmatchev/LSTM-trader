@@ -12,14 +12,14 @@ name_to_model = {
     "stacked": StackedLSTMForecasterTrainer,
     "bidirectional": BidirectionalLSTMForecasterTrainer,
 }
-    
+
 
 # get the path for the image of the graph given model and stock
-def get_graph(model_str: str, stock_name: str) -> str | None:
+def get_graph(model_str: str, stock_name: str) -> tuple[str | None, float | None, float | None]:
     ModelTrainerClass = name_to_model.get(model_str)
     if ModelTrainerClass is None:
         print(f"Error: Model type '{model_str}' not recognized.")
-        return None
+        return None, None, None
 
     # Instantiate the trainer with default hyperparameters
     trainer = ModelTrainerClass()
@@ -29,34 +29,70 @@ def get_graph(model_str: str, stock_name: str) -> str | None:
 
     try:
         df = pd.read_csv(ticker_filepath, index_col=0, parse_dates=True)
+
         if 'Close' not in df.columns:
             print(f"Error: 'Close' column not found for stock {stock_name}")
-            return None
+            return None, None, None
         series = df['Close'].dropna()
         if series.empty:
             print(f"Error: No 'Close' price data for stock {stock_name} after dropna.")
-            return None
+            return None, None, None
+
+        series = series[int(len(series) * 0.8):]
+
+        # Ensure test set is not empty
+        if series.empty:
+            print(f"Error: Test set is empty for stock {stock_name}.")
+            return None, None, None
+
     except FileNotFoundError:
         print(f"Error: Data file for stock {stock_name} not found.")
-        return None
+        return None, None, None
     except Exception as e:
         print(f"Error loading data for {stock_name}: {e}")
-        return None
+        return None, None, None
 
     preds_for_profit: pd.Series
     if model_str == "seq2seq":
         # Seq2Seq evaluate returns (preds_df, actuals_df)
-        preds_df, _ = trainer.evaluate(series) # actuals_df not directly used for profit plot
+        preds_df, _ = trainer.evaluate(series)
         if 't+1' not in preds_df.columns:
             print(f"Error: 't+1' prediction column not found in Seq2Seq output for {stock_name}.")
-            return None
+            return None, None, None
         preds_for_profit = preds_df['t+1']
     else:
         # Other models evaluate returns (preds_series, actuals_series)
-        preds_series, _ = trainer.evaluate(series) # actuals_series not directly used for profit plot
+        preds_series, actuals_series = trainer.evaluate(series)
         preds_for_profit = preds_series
+        # Ensure index alignment for profit calculation
+        actuals_series = actuals_series.reindex(preds_for_profit.index)
+
 
     profit_series = norm(trainer.compute_profit(series, preds_for_profit))
+
+    # Calculate percentage gains
+    # Use the price series aligned with the profit series index
+    aligned_price_series = series.reindex(profit_series.index)
+    
+    if aligned_price_series.empty:
+        print(f"Error: Aligned price series is empty for stock {stock_name}.")
+        return None, None, None
+
+    initial_price = aligned_price_series.iloc[0]
+    final_price = aligned_price_series.iloc[-1]
+    
+    if initial_price == 0:
+         print(f"Error: Initial price is zero for stock {stock_name}.")
+         return None, None, None
+
+    # Trading strategy gain: sum of daily profits
+    trading_gain_dollars = profit_series.sum()
+    trading_gain_percent = (trading_gain_dollars / initial_price) * 100
+
+    # Buy and hold gain: change in price over the same period
+    buy_and_hold_gain_dollars = final_price - initial_price
+    buy_and_hold_gain_percent = (buy_and_hold_gain_dollars / initial_price) * 100
+
 
     filename_prefix = f"{model_str}_{stock_name}"
     
@@ -67,7 +103,7 @@ def get_graph(model_str: str, stock_name: str) -> str | None:
                                                  filename_prefix=filename_prefix)
     
     print(f"Plot for {stock_name} with {model_str} model saved to: {plot_path}")
-    return plot_path
+    return plot_path, trading_gain_percent, buy_and_hold_gain_percent
 
 
 def similar_stocks(stock_name):
@@ -97,14 +133,19 @@ if __name__ == '__main__':
         # check if it has been created
         print(model)
         path = f"plots/{model}_{stock}_price_vs_cum_profit.png"
-        if os.path.exists(path):
-            return jsonify({"path": f"/plots/{os.path.basename(path)}"})
-        path = get_graph(model, stock)
-        if path:
+        # Attempt to regenerate the plot and calculate gains every time for fresh data
+        plot_path, trading_gain, buy_and_hold_gain = get_graph(model, stock)
+        
+        if plot_path:
             # Serve the image as a static file from /plots
-            return jsonify({"path": f"/plots/{os.path.basename(path)}"})
+            return jsonify({
+                "path": f"/plots/{os.path.basename(plot_path)}",
+                "trading_gain_percent": trading_gain,
+                "buy_and_hold_gain_percent": buy_and_hold_gain
+            })
         else:
-            return jsonify({"error": "Could not generate graph."})
+            # If get_graph returned None for path, it means an error occurred and was printed
+            return jsonify({"error": "Could not generate graph or calculate gains. Check server logs."})
 
     @app.route('/similar_stocks')
     def similar_stocks_route():

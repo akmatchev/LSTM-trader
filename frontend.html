@@ -114,6 +114,9 @@
         <div class="graph-container" id="graphContainer">
           <!-- Graph will be displayed here -->
         </div>
+        <div id="gainInfo" style="margin-top: 20px; text-align: center">
+          <!-- Gain information will be displayed here -->
+        </div>
       </div>
       <div class="rightbar">
         <div class="similar-stocks" id="similarStocks">
@@ -150,12 +153,30 @@
 
           // Display graph
           const graphContainer = document.getElementById("graphContainer");
+          const gainInfoDiv = document.getElementById("gainInfo");
           if (graphData.path) {
             graphContainer.innerHTML = `<img src="${graphData.path}" alt="Graph" style="max-width:900px; max-height:700px;">`;
+            if (
+              graphData.trading_gain_percent !== undefined &&
+              graphData.buy_and_hold_gain_percent !== undefined
+            ) {
+              gainInfoDiv.innerHTML = `
+                    <p><strong>Trading Strategy Gain:</strong> ${graphData.trading_gain_percent.toFixed(
+                      2
+                    )}%</p>
+                    <p><strong>Buy and Hold Gain:</strong> ${graphData.buy_and_hold_gain_percent.toFixed(
+                      2
+                    )}%</p>
+                `;
+            } else {
+              gainInfoDiv.innerHTML =
+                '<p style="color:orange;">Gain information not available.</p>';
+            }
           } else {
             graphContainer.innerHTML = `<p style="color:red;">${
               graphData.error || "Graph could not be generated."
             }</p>`;
+            gainInfoDiv.innerHTML = ""; // Clear gain info on error
           }
 
           // Fetch similar stocks
