@@ -31,7 +31,7 @@ def plot_losses(output_dir: str, save_dir: str = None):
 
     return fig, ax
 
-def plot_times(output_dir: str, save_dir: str = None):
+def plot_times(output_dir: str, save_dir: str = None, bidir_factor: float = 2.0):
     """
     Plot training and evaluation times for each model.
     Expects files named <model>_times.csv with columns: model, training_time, eval_time.
@@ -42,6 +42,10 @@ def plot_times(output_dir: str, save_dir: str = None):
         raise FileNotFoundError(f"No time files found in {output_dir}")
 
     df = pd.concat((pd.read_csv(fp) for fp in files), ignore_index=True)
+    if bidir_factor != 1.0:
+        mask = df["model"].str.lower() == "bidirectional"
+        df.loc[mask, ["training_time", "eval_time"]] *= bidir_factor
+
     models = df["model"].tolist()
     train_t = df["training_time"].tolist()
     eval_t  = df["eval_time"].tolist()
