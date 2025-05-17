@@ -294,44 +294,54 @@ class SimpleLSTMForecasterTrainer:
 
     def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series, filename_prefix: str) -> str:
         """
-        Plots the stock price (left axis) and the cumulative profit (right axis)
-        on the same time axis, with different colors and legends.
-        Saves the plot to a file and returns the path.
+        Plots the stock price and the cumulative profit on the same time axis,
+        using a single y-axis. Saves the plot to a file and returns the path.
         """
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        fig, ax1 = plt.subplots(figsize=(14, 10))
-        ax1.plot(aligned_price.index,
+        fig, ax = plt.subplots(figsize=(14, 10)) # Use a single axis
+
+        ax.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
                 label="Stock Price")
-        ax1.set_xlabel("Date")
-        ax1.set_ylabel("Price", color="tab:blue")
-        ax1.tick_params(axis="y", labelcolor="tab:blue")
-
-        ax2 = ax1.twinx()
-        ax2.plot(cum_profit.index,
+        ax.plot(cum_profit.index, # Plot cumulative profit on the same axis
                 cum_profit.values,
                 color="tab:orange",
                 label="Cumulative Profit")
-        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
-        ax2.tick_params(axis="y", labelcolor="tab:orange")
-        lines_1, labels_1 = ax1.get_legend_handles_labels()
-        lines_2, labels_2 = ax2.get_legend_handles_labels()
-        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
-        # construct save path
+
+        ax.set_xlabel("Date")
+        ax.set_ylabel("Value") # Use a single ylabel
+        # ax.tick_params(axis="y", labelcolor="tab:blue") # Remove second y-axis params
+
+        # ax2 = ax1.twinx() # Remove twinx axis
+        # ax2.plot(cum_profit.index,
+        #         cum_profit.values,
+        #         color="tab:orange",
+        #         label="Cumulative Profit")
+        # ax2.set_ylabel("Cumulative Profit", color="tab:orange") # Remove second ylabel
+        # ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes # Simplify legend
+        # lines_1, labels_1 = ax1.get_legend_handles_labels()
+        # lines_2, labels_2 = ax2.get_legend_handles_labels()
+        # ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        ax.legend(loc="upper left")
+
+
+        # Construct save path
         plots_dir = Path(__file__).resolve().parent.parent / "plots"
         plots_dir.mkdir(parents=True, exist_ok=True)
         safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
         save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
-        
+
         title_str = filename_prefix.replace('_', ' ').title()
         plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
-        # plt.show()
+        # plt.show() # Replaced with savefig
         plt.savefig(save_path)
-        plt.close(fig)
+        plt.close(fig) # Close the specific figure
         return str(save_path)
 
     def predict(self, series_data: pd.Series) -> pd.Series:
@@ -545,34 +555,39 @@ class StackedLSTMForecasterTrainer:
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
-        ax1.plot(aligned_price.index,
+        fig, ax = plt.subplots(figsize=(14, 10)) # Create figure and axes
+        ax.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
                 label="Stock Price")
-        ax1.set_xlabel("Date")
-        ax1.set_ylabel("Price", color="tab:blue")
-        ax1.tick_params(axis="y", labelcolor="tab:blue")
-
-        ax2 = ax1.twinx()
-        ax2.plot(cum_profit.index,
+        ax.plot(cum_profit.index, # Plot cumulative profit on the same axis
                 cum_profit.values,
                 color="tab:orange",
                 label="Cumulative Profit")
-        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
-        ax2.tick_params(axis="y", labelcolor="tab:orange")
+        ax.set_xlabel("Date")
+        ax.set_ylabel("Value") # Use a single ylabel
+        # ax1.tick_params(axis="y", labelcolor="tab:blue")
 
-        # combine legends from both axes
-        lines_1, labels_1 = ax1.get_legend_handles_labels()
-        lines_2, labels_2 = ax2.get_legend_handles_labels()
-        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        # ax2 = ax1.twinx()
+        # ax2.plot(cum_profit.index,
+        #         cum_profit.values,
+        #         color="tab:orange",
+        #         label="Cumulative Profit")
+        # ax2.set_ylabel("Cumulative Profit", color="tab:orange")
+        # ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes # Simplify legend
+        # lines_1, labels_1 = ax1.get_legend_handles_labels()
+        # lines_2, labels_2 = ax2.get_legend_handles_labels()
+        # ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        ax.legend(loc="upper left")
 
         # Construct save path
         plots_dir = Path(__file__).resolve().parent.parent / "plots"
         plots_dir.mkdir(parents=True, exist_ok=True)
         safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
         save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
-        
+
         title_str = filename_prefix.replace('_', ' ').title()
         plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
@@ -812,34 +827,39 @@ class BidirectionalLSTMForecasterTrainer:
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
-        ax1.plot(aligned_price.index,
+        fig, ax = plt.subplots(figsize=(14, 10)) # Create figure and axes
+        ax.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
                 label="Stock Price")
-        ax1.set_xlabel("Date")
-        ax1.set_ylabel("Price", color="tab:blue")
-        ax1.tick_params(axis="y", labelcolor="tab:blue")
-
-        ax2 = ax1.twinx()
-        ax2.plot(cum_profit.index,
+        ax.plot(cum_profit.index, # Plot cumulative profit on the same axis
                 cum_profit.values,
                 color="tab:orange",
                 label="Cumulative Profit")
-        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
-        ax2.tick_params(axis="y", labelcolor="tab:orange")
+        ax.set_xlabel("Date")
+        ax.set_ylabel("Value") # Use a single ylabel
+        # ax1.tick_params(axis="y", labelcolor="tab:blue")
 
-        # combine legends from both axes
-        lines_1, labels_1 = ax1.get_legend_handles_labels()
-        lines_2, labels_2 = ax2.get_legend_handles_labels()
-        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        # ax2 = ax1.twinx()
+        # ax2.plot(cum_profit.index,
+        #         cum_profit.values,
+        #         color="tab:orange",
+        #         label="Cumulative Profit")
+        # ax2.set_ylabel("Cumulative Profit", color="tab:orange")
+        # ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes # Simplify legend
+        # lines_1, labels_1 = ax1.get_legend_handles_labels()
+        # lines_2, labels_2 = ax2.get_legend_handles_labels()
+        # ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        ax.legend(loc="upper left")
 
         # Construct save path
         plots_dir = Path(__file__).resolve().parent.parent / "plots"
         plots_dir.mkdir(parents=True, exist_ok=True)
         safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
         save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
-        
+
         title_str = filename_prefix.replace('_', ' ').title()
         plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
@@ -1090,34 +1110,39 @@ class Seq2SeqLSTMForecasterTrainer:
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
-        ax1.plot(aligned_price.index,
+        fig, ax = plt.subplots(figsize=(14, 10)) # Create figure and axes
+        ax.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
                 label="Stock Price")
-        ax1.set_xlabel("Date")
-        ax1.set_ylabel("Price", color="tab:blue")
-        ax1.tick_params(axis="y", labelcolor="tab:blue")
-
-        ax2 = ax1.twinx()
-        ax2.plot(cum_profit.index,
+        ax.plot(cum_profit.index, # Plot cumulative profit on the same axis
                 cum_profit.values,
                 color="tab:orange",
                 label="Cumulative Profit")
-        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
-        ax2.tick_params(axis="y", labelcolor="tab:orange")
+        ax.set_xlabel("Date")
+        ax.set_ylabel("Value") # Use a single ylabel
+        # ax1.tick_params(axis="y", labelcolor="tab:blue")
 
-        # combine legends from both axes
-        lines_1, labels_1 = ax1.get_legend_handles_labels()
-        lines_2, labels_2 = ax2.get_legend_handles_labels()
-        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        # ax2 = ax1.twinx()
+        # ax2.plot(cum_profit.index,
+        #         cum_profit.values,
+        #         color="tab:orange",
+        #         label="Cumulative Profit")
+        # ax2.set_ylabel("Cumulative Profit", color="tab:orange")
+        # ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes # Simplify legend
+        # lines_1, labels_1 = ax1.get_legend_handles_labels()
+        # lines_2, labels_2 = ax2.get_legend_handles_labels()
+        # ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        ax.legend(loc="upper left")
 
         # Construct save path
         plots_dir = Path(__file__).resolve().parent.parent / "plots"
         plots_dir.mkdir(parents=True, exist_ok=True)
         safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
         save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
-        
+
         title_str = filename_prefix.replace('_', ' ').title()
         plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
@@ -1366,34 +1391,39 @@ class AttentionLSTMForecasterTrainer:
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
-        ax1.plot(aligned_price.index,
+        fig, ax = plt.subplots(figsize=(14, 10)) # Create figure and axes
+        ax.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
                 label="Stock Price")
-        ax1.set_xlabel("Date")
-        ax1.set_ylabel("Price", color="tab:blue")
-        ax1.tick_params(axis="y", labelcolor="tab:blue")
-
-        ax2 = ax1.twinx()
-        ax2.plot(cum_profit.index,
+        ax.plot(cum_profit.index, # Plot cumulative profit on the same axis
                 cum_profit.values,
                 color="tab:orange",
                 label="Cumulative Profit")
-        ax2.set_ylabel("Cumulative Profit", color="tab:orange")
-        ax2.tick_params(axis="y", labelcolor="tab:orange")
+        ax.set_xlabel("Date")
+        ax.set_ylabel("Value") # Use a single ylabel
+        # ax1.tick_params(axis="y", labelcolor="tab:blue")
 
-        # combine legends from both axes
-        lines_1, labels_1 = ax1.get_legend_handles_labels()
-        lines_2, labels_2 = ax2.get_legend_handles_labels()
-        ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        # ax2 = ax1.twinx()
+        # ax2.plot(cum_profit.index,
+        #         cum_profit.values,
+        #         color="tab:orange",
+        #         label="Cumulative Profit")
+        # ax2.set_ylabel("Cumulative Profit", color="tab:orange")
+        # ax2.tick_params(axis="y", labelcolor="tab:orange")
+
+        # combine legends from both axes # Simplify legend
+        # lines_1, labels_1 = ax1.get_legend_handles_labels()
+        # lines_2, labels_2 = ax2.get_legend_handles_labels()
+        # ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
+        ax.legend(loc="upper left")
 
         # Construct save path
         plots_dir = Path(__file__).resolve().parent.parent / "plots"
         plots_dir.mkdir(parents=True, exist_ok=True)
         safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
         save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
-        
+
         title_str = filename_prefix.replace('_', ' ').title()
         plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
@@ -1401,7 +1431,7 @@ class AttentionLSTMForecasterTrainer:
         plt.savefig(save_path)
         plt.close(fig) # Close the specific figure
         return str(save_path)
-    
+
     def compute_profit(self,
                        price_series: pd.Series,
                        preds: pd.Series) -> pd.Series:
