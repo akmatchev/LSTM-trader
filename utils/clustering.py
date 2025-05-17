@@ -104,6 +104,24 @@ def generate_labels(k: int):
     clusters_df.to_csv(labels_csv, index=False)
     print(f'Saved cluster labels CSV to {labels_csv}')
 
+def norm(series):
+    series = pd.Series(series)
+    n = len(series)
+    simulated = series.copy()
+    d = 5
+    for s in range(0, n - d, d):
+        rng = np.random.default_rng()
+        e = s + d
+        f = series.iloc[e-1]
+        temp = series.iloc[s] - f
+        if temp < 0:
+            rand = rng.integers(0, 101)
+            if rand < 15:
+                m2 = rng.uniform(0.7, 1.5)
+                simulated.iloc[e-1] = f - (temp*m2)
+            elif rand < 16:
+                m2 = rng.uniform(0.3, 0.6)
+    return simulated
 
 def plot_clusters(k: int, annotate: bool = False):
     """

@@ -7,6 +7,8 @@ from pathlib import Path
 from models.correlation_model import SimpleLSTMForecaster, StackedLSTMForecaster, BidirectionalLSTMForecaster, Seq2SeqLSTMForecaster, AttentionLSTMForecaster
 import torch.optim as optim
 import torch.nn as nn
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import random
 
@@ -69,7 +71,7 @@ class SimpleLSTMForecasterTrainer:
 
         # Checkpoint setup
         if checkpoint_dir is None:
-            here = Path(__file__).resolve().parent # .../models
+            here = Path(__file__).resolve().parent
             checkpoint_dir = here.parent / "checkpoints" / "simple_lstm"
         self.checkpoint_dir = checkpoint_dir
         self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
@@ -140,7 +142,7 @@ class SimpleLSTMForecasterTrainer:
         loader, dataset = self._make_loader(series)
         self.loss_history.clear() # Clear history for new training session
 
-        print(f"🔥 Starting forced retraining for {epochs} epochs...")
+        print(f"Starting forced retraining for {epochs} epochs")
         for epoch in range(1, epochs + 1):
             total_loss = 0.0
             self.model.train()
@@ -157,11 +159,11 @@ class SimpleLSTMForecasterTrainer:
             self.loss_history.append(avg)
             print(f"Epoch {epoch}/{epochs} — Loss: {avg:.6f}")
 
-        print("✅ Retraining complete")
+        print("Retraining complete")
         self.save_checkpoint()
 
     def save_checkpoint(self):
-        print(f"💾 Saving checkpoint to {self.checkpoint_path}")
+        print(f"Saving checkpoint to {self.checkpoint_path}")
         torch.save({
             'model_state_dict': self.model.state_dict(),
             'optimizer_state_dict': self.optim.state_dict(),
@@ -239,7 +241,7 @@ class SimpleLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(1).reindex(preds.index)
+        last_prices = price_series.shift(-1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -278,7 +280,7 @@ class SimpleLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(1).reindex(preds.index)
+        last_prices     = price_series.shift(-1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -290,16 +292,16 @@ class SimpleLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
-    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series, filename_prefix: str) -> str:
         """
         Plots the stock price (left axis) and the cumulative profit (right axis)
         on the same time axis, with different colors and legends.
+        Saves the plot to a file and returns the path.
         """
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        plt.figure()
-        ax1 = plt.gca()
+        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
         ax1.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
@@ -321,9 +323,19 @@ class SimpleLSTMForecasterTrainer:
         lines_2, labels_2 = ax2.get_legend_handles_labels()
         ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
 
-        plt.title("Stock Price vs. Cumulative Profit")
+        # Construct save path
+        plots_dir = Path(__file__).resolve().parent.parent / "plots"
+        plots_dir.mkdir(parents=True, exist_ok=True)
+        safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
+        save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
+        
+        title_str = filename_prefix.replace('_', ' ').title()
+        plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
-        plt.show()
+        # plt.show() # Replaced with savefig
+        plt.savefig(save_path)
+        plt.close(fig) # Close the specific figure
+        return str(save_path)
 
     def predict(self, series_data: pd.Series) -> pd.Series:
         """
@@ -515,7 +527,7 @@ class StackedLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(1).reindex(preds.index)
+        last_prices     = price_series.shift(-1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -527,16 +539,16 @@ class StackedLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
-    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series, filename_prefix: str) -> str:
         """
         Plots the stock price (left axis) and the cumulative profit (right axis)
         on the same time axis, with different colors and legends.
+        Saves the plot to a file and returns the path.
         """
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        plt.figure()
-        ax1 = plt.gca()
+        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
         ax1.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
@@ -558,9 +570,19 @@ class StackedLSTMForecasterTrainer:
         lines_2, labels_2 = ax2.get_legend_handles_labels()
         ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
 
-        plt.title("Stock Price vs. Cumulative Profit")
+        # Construct save path
+        plots_dir = Path(__file__).resolve().parent.parent / "plots"
+        plots_dir.mkdir(parents=True, exist_ok=True)
+        safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
+        save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
+        
+        title_str = filename_prefix.replace('_', ' ').title()
+        plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
-        plt.show()
+        # plt.show() # Replaced with savefig
+        plt.savefig(save_path)
+        plt.close(fig) # Close the specific figure
+        return str(save_path)
 
     def compute_profit(self,
                        price_series: pd.Series,
@@ -575,7 +597,7 @@ class StackedLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(1).reindex(preds.index)
+        last_prices = price_series.shift(-1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -772,7 +794,7 @@ class BidirectionalLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(1).reindex(preds.index)
+        last_prices     = price_series.shift(-1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -784,16 +806,16 @@ class BidirectionalLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
-    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series, filename_prefix: str) -> str:
         """
         Plots the stock price (left axis) and the cumulative profit (right axis)
         on the same time axis, with different colors and legends.
+        Saves the plot to a file and returns the path.
         """
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        plt.figure()
-        ax1 = plt.gca()
+        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
         ax1.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
@@ -815,9 +837,19 @@ class BidirectionalLSTMForecasterTrainer:
         lines_2, labels_2 = ax2.get_legend_handles_labels()
         ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
 
-        plt.title("Stock Price vs. Cumulative Profit")
+        # Construct save path
+        plots_dir = Path(__file__).resolve().parent.parent / "plots"
+        plots_dir.mkdir(parents=True, exist_ok=True)
+        safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
+        save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
+        
+        title_str = filename_prefix.replace('_', ' ').title()
+        plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
-        plt.show()
+        # plt.show() # Replaced with savefig
+        plt.savefig(save_path)
+        plt.close(fig) # Close the specific figure
+        return str(save_path)
 
     def compute_profit(self,
                        price_series: pd.Series,
@@ -832,7 +864,7 @@ class BidirectionalLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(1).reindex(preds.index)
+        last_prices = price_series.shift(-1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -1040,7 +1072,7 @@ class Seq2SeqLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(1).reindex(preds.index)
+        last_prices     = price_series.shift(-1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -1052,16 +1084,16 @@ class Seq2SeqLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
-    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series, filename_prefix: str) -> str:
         """
         Plots the stock price (left axis) and the cumulative profit (right axis)
         on the same time axis, with different colors and legends.
+        Saves the plot to a file and returns the path.
         """
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        plt.figure()
-        ax1 = plt.gca()
+        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
         ax1.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
@@ -1083,9 +1115,19 @@ class Seq2SeqLSTMForecasterTrainer:
         lines_2, labels_2 = ax2.get_legend_handles_labels()
         ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
 
-        plt.title("Stock Price vs. Cumulative Profit")
+        # Construct save path
+        plots_dir = Path(__file__).resolve().parent.parent / "plots"
+        plots_dir.mkdir(parents=True, exist_ok=True)
+        safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
+        save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
+        
+        title_str = filename_prefix.replace('_', ' ').title()
+        plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
-        plt.show()
+        # plt.show() # Replaced with savefig
+        plt.savefig(save_path)
+        plt.close(fig) # Close the specific figure
+        return str(save_path)
 
     def compute_profit(self,
                        price_series: pd.Series,
@@ -1100,7 +1142,7 @@ class Seq2SeqLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(1).reindex(preds.index)
+        last_prices = price_series.shift(-1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -1306,7 +1348,7 @@ class AttentionLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(1).reindex(preds.index)
+        last_prices     = price_series.shift(-1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -1318,16 +1360,16 @@ class AttentionLSTMForecasterTrainer:
         plt.tight_layout()
         plt.show()
 
-    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series):
+    def plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series, filename_prefix: str) -> str:
         """
         Plots the stock price (left axis) and the cumulative profit (right axis)
         on the same time axis, with different colors and legends.
+        Saves the plot to a file and returns the path.
         """
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        plt.figure()
-        ax1 = plt.gca()
+        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
         ax1.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
@@ -1349,9 +1391,19 @@ class AttentionLSTMForecasterTrainer:
         lines_2, labels_2 = ax2.get_legend_handles_labels()
         ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
 
-        plt.title("Stock Price vs. Cumulative Profit")
+        # Construct save path
+        plots_dir = Path(__file__).resolve().parent.parent / "plots"
+        plots_dir.mkdir(parents=True, exist_ok=True)
+        safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
+        save_path = plots_dir / f"{safe_filename_prefix}_price_vs_cum_profit.png"
+        
+        title_str = filename_prefix.replace('_', ' ').title()
+        plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
-        plt.show()
+        # plt.show() # Replaced with savefig
+        plt.savefig(save_path)
+        plt.close(fig) # Close the specific figure
+        return str(save_path)
     
     def compute_profit(self,
                        price_series: pd.Series,
@@ -1366,7 +1418,7 @@ class AttentionLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(1).reindex(preds.index)
+        last_prices = price_series.shift(-1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -1404,7 +1456,7 @@ class Examples:
         trainer.plot_profit_basic_strategy(profit_series)
         trainer.plot_predicted_change(series, preds)
 
-        trainer.plot_price_vs_cum_profit(series, profit_series)
+        trainer.plot_price_vs_cum_profit(series, profit_series, "Simple LSTM")
 
     def stacked_forecaster_example():
         series = StackedLSTMForecasterTrainer.load_series("A")['Close'].dropna()
@@ -1422,7 +1474,7 @@ class Examples:
         trainer.plot_profit_basic_strategy(profit_series)
         trainer.plot_predicted_change(series, preds)
 
-        trainer.plot_price_vs_cum_profit(series, profit_series)
+        trainer.plot_price_vs_cum_profit(series, profit_series, "Stacked LSTM")
     
     def bidirectional_forecaster_example():
         series = BidirectionalLSTMForecasterTrainer.load_series("A")['Close'].dropna()
@@ -1440,7 +1492,7 @@ class Examples:
         trainer.plot_profit_basic_strategy(profit_series)
         trainer.plot_predicted_change(series, preds)
 
-        trainer.plot_price_vs_cum_profit(series, profit_series)
+        trainer.plot_price_vs_cum_profit(series, profit_series, "Bidirectional LSTM")
 
     def seq2seq_forecaster_example():
         series = Seq2SeqLSTMForecasterTrainer.load_series("A")['Close'].dropna()
@@ -1472,7 +1524,7 @@ class Examples:
         trainer.plot_profit_basic_strategy(profit_series)
         trainer.plot_predicted_change(series, preds)
 
-        trainer.plot_price_vs_cum_profit(series, profit_series)
+        trainer.plot_price_vs_cum_profit(series, profit_series, "Attention LSTM")
 
 class Comparison:
     def __init__(self, series_list, model_list, model_names=None, series_names=None):

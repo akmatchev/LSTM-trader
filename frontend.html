@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Stock Model Explorer</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 0;
+      }
+      .container {
+        display: flex;
+        flex-direction: row;
+        height: 100vh;
+      }
+      .sidebar {
+        width: 250px;
+        background: #f4f4f4;
+        padding: 30px 20px;
+      }
+      .main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+      .rightbar {
+        width: 250px;
+        background: #fafafa;
+        padding: 30px 20px;
+        border-left: 1px solid #eee;
+      }
+      .trainer-boxes {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+      }
+      .trainer-box {
+        padding: 18px;
+        background: #e0e7ff;
+        border-radius: 8px;
+        text-align: center;
+        cursor: pointer;
+        border: 2px solid transparent;
+        transition: border 0.2s;
+      }
+      .trainer-box.selected {
+        border: 2px solid #6366f1;
+        background: #c7d2fe;
+      }
+      .input-group {
+        margin-top: 30px;
+      }
+      .input-group input {
+        padding: 8px;
+        width: 100%;
+        border-radius: 4px;
+        border: 1px solid #ccc;
+      }
+      .input-group button {
+        margin-top: 10px;
+        padding: 10px 20px;
+        border: none;
+        background: #6366f1;
+        color: #fff;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .graph-container {
+        margin: 30px 0;
+      }
+      .similar-stocks {
+        font-size: 1.1em;
+      }
+      .similar-stocks h3 {
+        margin-top: 0;
+      }
+      .similar-stock {
+        margin-bottom: 10px;
+        cursor: pointer;
+        color: #2563eb;
+        transition: text-decoration 0.2s;
+      }
+      .similar-stock:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="sidebar">
+        <h2>Select Model</h2>
+        <div class="trainer-boxes" id="trainerBoxes">
+          <div class="trainer-box" data-model="lstm">Simple LSTM</div>
+          <div class="trainer-box" data-model="seq2seq">Seq2Seq LSTM</div>
+          <div class="trainer-box" data-model="attention">Attention LSTM</div>
+          <div class="trainer-box" data-model="stacked">Stacked LSTM</div>
+          <div class="trainer-box" data-model="bidirectional">
+            Bidirectional LSTM
+          </div>
+        </div>
+        <div class="input-group">
+          <input
+            type="text"
+            id="stockInput"
+            placeholder="Enter stock ticker (e.g. AAPL)"
+          />
+          <button id="submitBtn">Show Graph</button>
+        </div>
+      </div>
+      <div class="main">
+        <div class="graph-container" id="graphContainer">
+          <!-- Graph will be displayed here -->
+        </div>
+      </div>
+      <div class="rightbar">
+        <div class="similar-stocks" id="similarStocks">
+          <h3>Similar Stocks</h3>
+          <!-- Similar stocks will be listed here -->
+        </div>
+      </div>
+    </div>
+    <script>
+      let selectedModel = null;
+      document.querySelectorAll(".trainer-box").forEach((box) => {
+        box.addEventListener("click", function () {
+          document
+            .querySelectorAll(".trainer-box")
+            .forEach((b) => b.classList.remove("selected"));
+          this.classList.add("selected");
+          selectedModel = this.getAttribute("data-model");
+        });
+      });
+
+      document
+        .getElementById("submitBtn")
+        .addEventListener("click", async function () {
+          const stock = document.getElementById("stockInput").value.trim();
+          if (!selectedModel || !stock) {
+            alert("Please select a model and enter a stock ticker.");
+            return;
+          }
+          // Fetch graph path
+          const graphRes = await fetch(
+            `/get_graph?model=${selectedModel}&stock=${stock}`
+          );
+          const graphData = await graphRes.json();
+
+          // Display graph
+          const graphContainer = document.getElementById("graphContainer");
+          if (graphData.path) {
+            graphContainer.innerHTML = `<img src="${graphData.path}" alt="Graph" style="max-width:900px; max-height:700px;">`;
+          } else {
+            graphContainer.innerHTML = `<p style="color:red;">${
+              graphData.error || "Graph could not be generated."
+            }</p>`;
+          }
+
+          // Fetch similar stocks
+          const simRes = await fetch(`/similar_stocks?stock=${stock}`);
+          const simData = await simRes.json();
+          const simDiv = document.getElementById("similarStocks");
+          if (simData.stocks && simData.stocks.length > 0) {
+            simDiv.innerHTML =
+              `<h3>Similar Stocks</h3>` +
+              simData.stocks
+                .map(
+                  (s) =>
+                    `<div class="similar-stock" data-ticker="${s}">${s}</div>`
+                )
+                .join("");
+            // Add click listeners to similar stocks
+            document.querySelectorAll(".similar-stock").forEach((el) => {
+              el.addEventListener("click", function () {
+                document.getElementById("stockInput").value =
+                  this.getAttribute("data-ticker");
+                document.getElementById("submitBtn").click();
+              });
+            });
+          } else {
+            simDiv.innerHTML = `<h3>Similar Stocks</h3><div style="color:gray;">No similar stocks found.</div>`;
+          }
+        });
+    </script>
+  </body>
+</html>

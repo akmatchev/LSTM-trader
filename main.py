@@ -1,109 +1,124 @@
-import argparse
+from models.trainers import *
+from utils.clustering import *
 import pandas as pd
-import yfinance as yf
 import os
-from datetime import datetime
-from models.correlation_model import CorrelationModel
-from models.sentiment_model import EnhancedSentimentModel
-from models.trading_signal_model import TradingSignalModel
-from matplotlib import pyplot as plt
-from tests.backtest import Backtest
-from utils.visualizations import plot_correlation_heatmap, plot_sentiment_trends, plot_trading_signals2, plot_pca_clusters
 
-def load_stock_data(tickers, start_date, end_date, file_path=None):
-    """Load stock data from CSV or Yahoo Finance."""
-    if file_path and os.path.exists(file_path):
-        data = pd.read_csv(file_path, index_col='Date', parse_dates=True)
-        return data[tickers]
+# all the functions that will be visible to the frontend
+
+name_to_model = {
+    "lstm": SimpleLSTMForecasterTrainer,
+    "seq2seq": Seq2SeqLSTMForecasterTrainer,
+    "attention": AttentionLSTMForecasterTrainer,
+    "stacked": StackedLSTMForecasterTrainer,
+    "bidirectional": BidirectionalLSTMForecasterTrainer,
+}
+    
+
+# get the path for the image of the graph given model and stock
+def get_graph(model_str: str, stock_name: str) -> str | None:
+    ModelTrainerClass = name_to_model.get(model_str)
+    if ModelTrainerClass is None:
+        print(f"Error: Model type '{model_str}' not recognized.")
+        return None
+
+    # Instantiate the trainer with default hyperparameters
+    trainer = ModelTrainerClass()
+
+    # 2. Get all available tickers
+    ticker_filepath = f"data/processed_data/{stock_name}_processed.csv"
+
+    try:
+        df = pd.read_csv(ticker_filepath, index_col=0, parse_dates=True)
+        if 'Close' not in df.columns:
+            print(f"Error: 'Close' column not found for stock {stock_name}")
+            return None
+        series = df['Close'].dropna()
+        if series.empty:
+            print(f"Error: No 'Close' price data for stock {stock_name} after dropna.")
+            return None
+    except FileNotFoundError:
+        print(f"Error: Data file for stock {stock_name} not found.")
+        return None
+    except Exception as e:
+        print(f"Error loading data for {stock_name}: {e}")
+        return None
+
+    preds_for_profit: pd.Series
+    if model_str == "seq2seq":
+        # Seq2Seq evaluate returns (preds_df, actuals_df)
+        preds_df, _ = trainer.evaluate(series) # actuals_df not directly used for profit plot
+        if 't+1' not in preds_df.columns:
+            print(f"Error: 't+1' prediction column not found in Seq2Seq output for {stock_name}.")
+            return None
+        preds_for_profit = preds_df['t+1']
     else:
-        data = yf.download(tickers, start=start_date, end=end_date, auto_adjust=False)['Adj Close']
-        if isinstance(data, pd.Series):
-            data = data.to_frame()
-        return data
+        # Other models evaluate returns (preds_series, actuals_series)
+        preds_series, _ = trainer.evaluate(series) # actuals_series not directly used for profit plot
+        preds_for_profit = preds_series
 
-def load_sentiment_data(file_path=None):
-    """Load sentiment data from CSV or return dummy data if not provided."""
-    if file_path and os.path.exists(file_path):
-        return pd.read_csv(file_path)
-    else:
-        # Dummy sentiment data for testing
-        dates = pd.date_range(start='2025-01-01', end='2025-01-10', freq='D')
-        return pd.DataFrame({
-            'text': [
-                'AAPL beats earnings!', 'TSLA faces production delays',
-                'MSFT announces new AI product', 'GOOG under regulatory scrutiny',
-                'Market loves AAPL today', 'TSLA stock plummeting',
-                'MSFT steady growth', 'GOOG mixed reviews on ad policy',
-                'AAPL soaring high', 'TSLA CEO sparks controversy'
-            ]
-        })
+    profit_series = norm(trainer.compute_profit(series, preds_for_profit))
 
-def main(args):
-    """Run the stock trading model pipeline."""
-    output_dir = 'output'
-    os.makedirs(output_dir, exist_ok=True)
-    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    filename_prefix = f"{model_str}_{stock_name}"
+    
+    # Call the modified plot function which now saves the file and returns its path
+    # Signature is: plot_price_vs_cum_profit(self, price_series: pd.Series, profit_series: pd.Series, filename_prefix: str) -> str
+    plot_path = trainer.plot_price_vs_cum_profit(price_series=series, 
+                                                 profit_series=profit_series, 
+                                                 filename_prefix=filename_prefix)
+    
+    print(f"Plot for {stock_name} with {model_str} model saved to: {plot_path}")
+    return plot_path
 
-    tickers = [t.strip().upper() for t in args.tickers.split(',')]
-    stock_data = load_stock_data(tickers, args.start_date, args.end_date, args.stock_file)
-    sentiment_data = load_sentiment_data(args.sentiment_file)
 
-    corr_model = CorrelationModel(n_clusters=3)
-    sent_model = EnhancedSentimentModel()
-    trade_model = TradingSignalModel(corr_model, sent_model, variant=args.variant)
+def similar_stocks(stock_name):
+    # get all the stocks within the cluster from cluster_labels_k11.csv
+    # then return the stock names
+    cluster_labels = pd.read_csv('output/cluster_labels_k11.csv')
+    # make a list of lists of tickers by cluster
+    cluster_to_tickers = cluster_labels.groupby('cluster')['ticker'].apply(list).to_dict()
+    tickers_by_cluster = list(cluster_to_tickers.values())
+    for cluster in tickers_by_cluster:
+        if stock_name in cluster:
+            # remove the stock name from the list
+            cluster.remove(stock_name)
+            # randomize the list before returning
+            return cluster
+    return []
 
-    backtest = Backtest(stock_data, sentiment_data, time_horizon=args.horizon, initial_cash=10000)
-    backtest.run()
-    metrics = backtest.performance_metrics()
+if __name__ == '__main__':
+    from flask import Flask, request, jsonify, send_from_directory
 
-    metrics_file = os.path.join(output_dir, f'metrics_{args.horizon}_{timestamp}.txt')
-    with open(metrics_file, 'w') as f:
-        f.write(f"{args.horizon} Metrics:\n")
-        for key, value in metrics.items():
-            f.write(f"{key}: {value}\n")
+    app = Flask(__name__)
 
-    corr_matrix = corr_model.compute_correlations(stock_data)
-    plot_correlation_heatmap(corr_matrix)
-    plt.savefig(os.path.join(output_dir, f'correlation_heatmap_{timestamp}.png'))
-    plt.close()
+    @app.route('/get_graph')
+    def get_graph_route():
+        model = request.args.get('model')
+        stock = request.args.get('stock')
+        # check if it has been created
+        print(model)
+        path = f"plots/{model}_{stock}_price_vs_cum_profit.png"
+        if os.path.exists(path):
+            return jsonify({"path": f"/plots/{os.path.basename(path)}"})
+        path = get_graph(model, stock)
+        if path:
+            # Serve the image as a static file from /plots
+            return jsonify({"path": f"/plots/{os.path.basename(path)}"})
+        else:
+            return jsonify({"error": "Could not generate graph."})
 
-    if not sentiment_data.empty:
-        sentiments, probs = sent_model.classify_sentiment(sentiment_data['text'].tolist())
-        sentiment_scores = sent_model.score_sentiment(sentiments, probs)
-        dates = stock_data.index[:len(sentiment_scores)]
-        plot_sentiment_trends(sentiment_scores, dates)
-        plt.savefig(os.path.join(output_dir, f'sentiment_trends_{timestamp}.png'))
-        plt.close()
+    @app.route('/similar_stocks')
+    def similar_stocks_route():
+        stock = request.args.get('stock')
+        stocks = similar_stocks(stock)
+        return jsonify({"stocks": stocks})
 
-    signals = trade_model.generate_signals(stock_data[-1:], sentiment_data[-1:], args.horizon)
-    plot_trading_signals2(stock_data[tickers[0]], signals)
-    plt.savefig(os.path.join(output_dir, f'trading_signals_{tickers[0]}_{timestamp}.png'))
-    plt.close()
+    @app.route('/plots/<filename>')
+    def plot_files(filename):
+        # Serve files from the plots directory
+        return send_from_directory('plots', filename)
 
-    clusters = corr_model.cluster_stocks(corr_matrix)
-    pca_coords = corr_model.reduce_dimensions(corr_matrix)
-    plot_pca_clusters(pca_coords, clusters, labels=corr_matrix.columns)
-    plt.savefig(os.path.join(output_dir, f'pca_clusters_{timestamp}.png'))
-    plt.close()
+    @app.route('/frontend.html')
+    def serve_frontend():
+        return send_from_directory('.', 'frontend.html')
 
-    print(f"Backtest complete. Metrics saved to {metrics_file}")
-    print(f"Plots saved to {output_dir}")
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Market Correlation and Sentiment-Based Stock Trading Model")
-    parser.add_argument('--horizon', default='daily', choices=['intraday', 'daily', 'weekly', 'monthly'],
-                        help="Time horizon for trading signals")
-    parser.add_argument('--tickers', default='AAPL,TSLA,MSFT,GOOG',
-                        help="Comma-separated list of stock tickers")
-    parser.add_argument('--stock_file', default=None,
-                        help="Path to CSV file with stock data")
-    parser.add_argument('--sentiment_file', default=None,
-                        help="Path to CSV file with sentiment data")
-    parser.add_argument('--start_date', default='2023-01-01',
-                        help="Start date for stock data (YYYY-MM-DD)")
-    parser.add_argument('--end_date', default='2025-01-01',
-                        help="End date for stock data (YYYY-MM-DD)")
-    parser.add_argument('--variant', default='full', choices=['full','no_corr','no_sent','static','lag_sent'],
-                        help="Ablation variant to run (see paper Table 2)")
-    args = parser.parse_args()
-    main(args)
+    app.run(debug=True, port=5001)

@@ -7,3 +7,5 @@ __pycache__
 saps.json
 json_to_notebook.py
 json_finbert_trainer.json
+plots/
+.DS_Store
