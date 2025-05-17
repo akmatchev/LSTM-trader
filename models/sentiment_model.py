@@ -32,7 +32,7 @@ class DetailedCheckpointCallback(TrainerCallback):
     """Callback for saving checkpoints with additional metrics and timing information."""
     
     def __init__(self, save_interval=30, patience=3):
-        self.save_interval = save_interval  # Minutes between checkpoints
+        self.save_interval = save_interval 
         self.last_save_time = time.time()
         self.best_eval_loss = float('inf')
         self.patience_counter = 0
@@ -52,24 +52,17 @@ class DetailedCheckpointCallback(TrainerCallback):
             if metrics['eval_loss'] < self.best_eval_loss:
                 self.best_eval_loss = metrics['eval_loss']
                 self.patience_counter = 0
-                
-                # Save best model with special tag
+               
                 output_dir = f"{args.output_dir}/best_model_{state.global_step}"
                 kwargs['model'].save_pretrained(output_dir)
-                
-                # Check if tokenizer is available in kwargs
                 if 'tokenizer' in kwargs and kwargs['tokenizer'] is not None:
                     kwargs['tokenizer'].save_pretrained(output_dir)
-                
-                # Save metrics json
                 with open(f"{output_dir}/metrics.json", 'w') as f:
                     json.dump(metrics, f, indent=2)
                 
                 logging.info(f"New best model saved at step {state.global_step} with eval_loss: {metrics['eval_loss']:.4f}")
             else:
                 self.patience_counter += 1
-                
-            # Log patience counter
             logging.info(f"Patience: {self.patience_counter}/{self.patience}")
             
         return control
@@ -81,12 +74,11 @@ class EnhancedSentimentModel:
         self.model_name = model_name
         self.device = device or torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         
-        # Load pre-trained model and tokenizer
         self.tokenizer = BertTokenizer.from_pretrained(model_name)
         self.model = BertForSequenceClassification.from_pretrained(model_name)
         self.model.to(self.device)
         
-        # Label mapping
+        # label mapping
         self.label_map = {0: 'negative', 1: 'neutral', 2: 'positive'}
         self.reverse_label_map = {'negative': 0, 'neutral': 1, 'positive': 2}
         
@@ -95,10 +87,6 @@ class EnhancedSentimentModel:
     def classify_sentiment(self, text_list: List[str], batch_size: int = 32) -> Tuple[np.ndarray, np.ndarray]:
         """
         Classify sentiment of text data with probabilities.
-        
-        :param text_list: List of texts to classify
-        :param batch_size: Batch size for processing
-        :return: Tuple of (predictions, probabilities)
         """
         self.model.eval()
         all_predictions = []
@@ -131,11 +119,6 @@ class EnhancedSentimentModel:
                        weight_factor: float = 0.5) -> List[float]:
         """
         Convert sentiment predictions to weighted scores.
-        
-        :param sentiments: Array of sentiment predictions (0=negative, 1=neutral, 2=positive)
-        :param probs: Array of probability distributions
-        :param weight_factor: Weight factor for confidence adjustment
-        :return: List of sentiment scores
         """
         scores = []
         for i, sentiment in enumerate(sentiments):
@@ -152,24 +135,11 @@ class EnhancedSentimentModel:
                   output_dir: str, epochs: int = 3, batch_size: int = 16, 
                   learning_rate: float = 2e-5, warmup_steps: int = 100,
                   gradient_accumulation_steps: int = 1,
-                  checkpoint_interval: int = 30,  # Minutes
-                  fp16: bool = True,  # Mixed precision training
+                  checkpoint_interval: int = 30,  
+                  fp16: bool = True, 
                   resume_from_checkpoint: Optional[str] = None):
         """
-        Fine-tune the model on custom financial data with enhanced checkpointing.
-        
-        :param train_dataset: Training dataset
-        :param val_dataset: Validation dataset
-        :param output_dir: Directory to save the fine-tuned model
-        :param epochs: Number of training epochs
-        :param batch_size: Training batch size
-        :param learning_rate: Learning rate
-        :param warmup_steps: Number of warmup steps
-        :param gradient_accumulation_steps: Number of steps to accumulate gradients
-        :param checkpoint_interval: Save checkpoint every X minutes
-        :param fp16: Whether to use mixed precision training
-        :param resume_from_checkpoint: Path to checkpoint to resume from
-        :return: Trainer instance for further analysis
+        Fine-tune the sentiment model on a custom dataset.
         """
         os.makedirs(output_dir, exist_ok=True)
         
@@ -190,16 +160,15 @@ class EnhancedSentimentModel:
             load_best_model_at_end=True,
             metric_for_best_model="eval_loss",
             greater_is_better=False,
-            save_total_limit=5,  # Keep more checkpoints
+            save_total_limit=5, 
             learning_rate=learning_rate,
-            fp16=fp16,  # Mixed precision training for GPU
-            gradient_accumulation_steps=gradient_accumulation_steps,  # Helps with memory issues
-            report_to="tensorboard",  # For visualization in notebooks
-            dataloader_num_workers=4,  # Parallel data loading
+            fp16=fp16,  
+            gradient_accumulation_steps=gradient_accumulation_steps,  
+            report_to="tensorboard",  
+            dataloader_num_workers=4, 
             disable_tqdm=False,  # Show progress bars
         )
         
-        # Custom metrics computation
         def compute_metrics(eval_pred):
             predictions, labels = eval_pred
             predictions = np.argmax(predictions, axis=1)
@@ -214,7 +183,6 @@ class EnhancedSentimentModel:
                 'recall': recall
             }
         
-        # Initialize trainer with custom checkpoint callback
         checkpoint_callback = DetailedCheckpointCallback(save_interval=checkpoint_interval)
         trainer = Trainer(
             model=self.model,
@@ -226,30 +194,26 @@ class EnhancedSentimentModel:
                 EarlyStoppingCallback(early_stopping_patience=3),
                 checkpoint_callback
             ],
-            tokenizer=self.tokenizer  # Added for proper tokenizer saving
+            tokenizer=self.tokenizer 
         )
         
-        # Train the model
+        #train
         logging.info("Starting fine-tuning...")
-        
-        # Resume from checkpoint if provided
+        # resume
         if resume_from_checkpoint:
             trainer.train(resume_from_checkpoint=resume_from_checkpoint)
         else:
             trainer.train()
         
-        # Save the final model
         trainer.save_model(os.path.join(output_dir, "final_model"))
         self.tokenizer.save_pretrained(os.path.join(output_dir, "final_model"))
         
         logging.info(f"Fine-tuning complete. Final model saved to {output_dir}/final_model")
-        return trainer  # Return trainer for further analysis
+        return trainer
     
     def load_fine_tuned_model(self, model_path: str):
         """
         Load a fine-tuned model from disk.
-        
-        :param model_path: Path to the fine-tuned model directory
         """
         self.model = BertForSequenceClassification.from_pretrained(model_path)
         self.tokenizer = BertTokenizer.from_pretrained(model_path)
@@ -259,22 +223,14 @@ class EnhancedSentimentModel:
     def analyze_reddit_data(self, df: pd.DataFrame, text_column: str = 'full_text') -> pd.DataFrame:
         """
         Analyze sentiment of Reddit data using the model.
-        
-        :param df: DataFrame containing Reddit posts
-        :param text_column: Column name containing the text to analyze
-        :return: DataFrame with added sentiment columns
         """
         texts = df[text_column].fillna('').tolist()
-        
-        # Get predictions and probabilities
         predictions, probabilities = self.classify_sentiment(texts)
         
-        # Add predictions to dataframe
         df['sentiment_label'] = predictions
         df['sentiment_name'] = [self.label_map[pred] for pred in predictions]
         df['sentiment_score'] = self.score_sentiment(predictions, probabilities)
         
-        # Add individual probabilities
         df['prob_negative'] = probabilities[:, 0]
         df['prob_neutral'] = probabilities[:, 1]
         df['prob_positive'] = probabilities[:, 2]
@@ -285,25 +241,12 @@ class EnhancedSentimentModel:
                        confidence_threshold: float = 0.8) -> pd.DataFrame:
         """
         Automatically label data using the pre-trained model with confidence threshold.
-        
-        :param df: DataFrame containing Reddit posts
-        :param text_column: Column name containing the text to analyze
-        :param confidence_threshold: Minimum confidence threshold to assign a label
-        :return: DataFrame with added sentiment labels
         """
         texts = df[text_column].fillna('').tolist()
-        
-        # Get predictions and probabilities
         predictions, probabilities = self.classify_sentiment(texts)
-        
-        # Get confidence scores (max probability)
         confidence = np.max(probabilities, axis=1)
-        
-        # Add predictions to dataframe
         df['predicted_sentiment'] = predictions
         df['sentiment_confidence'] = confidence
-        
-        # Only assign label if confidence exceeds threshold
         df['label'] = [pred if conf >= confidence_threshold else 1 for pred, conf in zip(predictions, confidence)]
         df['is_confident'] = confidence >= confidence_threshold
         

@@ -22,11 +22,11 @@ class SequenceDataset(Dataset):
         X, y = [], []
         # build windows of length seq_len + 1
         for i in range(len(data) - seq_len):
-            window = data[i : i + seq_len + 1]    # shape (seq_len+1,)
-            X.append(window[:-1].reshape(seq_len, 1))  # (seq_len,1)
-            y.append([window[-1]])                   # scalar target
-        self.X = torch.FloatTensor(X)  # (N, seq_len, 1)
-        self.y = torch.FloatTensor(y)  # (N, 1)
+            window = data[i : i + seq_len + 1]   
+            X.append(window[:-1].reshape(seq_len, 1)) 
+            y.append([window[-1]])                
+        self.X = torch.FloatTensor(X)  
+        self.y = torch.FloatTensor(y) 
 
     def __len__(self):
         return len(self.X)
@@ -301,7 +301,7 @@ class SimpleLSTMForecasterTrainer:
         cum_profit    = profit_series.cumsum()
         aligned_price = price_series.reindex(cum_profit.index)
 
-        fig, ax1 = plt.subplots(figsize=(14, 10)) # Create figure and axes
+        fig, ax1 = plt.subplots(figsize=(14, 10))
         ax1.plot(aligned_price.index,
                 aligned_price.values,
                 color="tab:blue",
@@ -317,13 +317,10 @@ class SimpleLSTMForecasterTrainer:
                 label="Cumulative Profit")
         ax2.set_ylabel("Cumulative Profit", color="tab:orange")
         ax2.tick_params(axis="y", labelcolor="tab:orange")
-
-        # combine legends from both axes
         lines_1, labels_1 = ax1.get_legend_handles_labels()
         lines_2, labels_2 = ax2.get_legend_handles_labels()
         ax1.legend(lines_1 + lines_2, labels_1 + labels_2, loc="upper left")
-
-        # Construct save path
+        # construct save path
         plots_dir = Path(__file__).resolve().parent.parent / "plots"
         plots_dir.mkdir(parents=True, exist_ok=True)
         safe_filename_prefix = "".join(c if c.isalnum() or c in ['_', '-'] else '_' for c in filename_prefix)
@@ -332,9 +329,9 @@ class SimpleLSTMForecasterTrainer:
         title_str = filename_prefix.replace('_', ' ').title()
         plt.title(f"Stock Price vs. Cum. Profit ({title_str})")
         plt.tight_layout()
-        # plt.show() # Replaced with savefig
+        # plt.show()
         plt.savefig(save_path)
-        plt.close(fig) # Close the specific figure
+        plt.close(fig)
         return str(save_path)
 
     def predict(self, series_data: pd.Series) -> pd.Series:

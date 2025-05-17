@@ -60,9 +60,8 @@ class BidirectionalLSTMForecaster(nn.Module):
         self.fc = nn.Linear(hidden_size * 2, 1)
 
     def forward(self, x):
-        # x: [batch, seq_len, input_size]
         out, _ = self.lstm(x)
-        last = out[:, -1, :]  # [batch, hidden_size*2]
+        last = out[:, -1, :]
         return self.fc(last)
 
 
@@ -97,7 +96,6 @@ class Seq2SeqLSTMForecaster(nn.Module):
         self.fc = nn.Linear(hidden_size, 1)
 
     def forward(self, src, tgt_len, teacher_forcing_data=None):
-        # src: [batch, src_len, 1]
         batch_size = src.size(0)
         # Encode
         _, (hidden, cell) = self.encoder(src)
@@ -113,7 +111,7 @@ class Seq2SeqLSTMForecaster(nn.Module):
                 decoder_input = teacher_forcing_data[:, t:t+1, :]
             else:
                 decoder_input = pred
-        return torch.cat(outputs, dim=1)  # [batch, tgt_len, 1]
+        return torch.cat(outputs, dim=1)
 
 
 class AttentionLSTMForecaster(nn.Module):
@@ -135,14 +133,13 @@ class AttentionLSTMForecaster(nn.Module):
         self.fc = nn.Linear(hidden_size, 1)
 
     def forward(self, x):
-        # x: [batch, seq_len, input_size]
-        out, _ = self.lstm(x)  # out: [batch, seq_len, hidden_size]
+        out, _ = self.lstm(x)
         # compute raw attention scores
-        scores = self.attn(out).squeeze(-1)  # [batch, seq_len]
-        weights = torch.softmax(scores, dim=1).unsqueeze(-1)  # [batch, seq_len, 1]
+        scores = self.attn(out).squeeze(-1)
+        weights = torch.softmax(scores, dim=1).unsqueeze(-1) 
         # weighted sum of all LSTM outputs
-        context = torch.sum(weights * out, dim=1)  # [batch, hidden_size]
-        return self.fc(context)  # [batch, 1]
+        context = torch.sum(weights * out, dim=1)
+        return self.fc(context) 
 
 class CorrelationModel:
     def __init__(self, n_clusters=3):
