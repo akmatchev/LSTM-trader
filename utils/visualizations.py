@@ -35,7 +35,6 @@ def plot_trading_signals2(price_data, signals):
     price_data : pd.Series or single-column pd.DataFrame of prices
     signals    : dict of {pd.Timestamp: 'long'|'short'|'hold'}
     """
-    # if a DataFrame was passed, pull out its single column
     if isinstance(price_data, pd.DataFrame):
         if price_data.shape[1] == 1:
             series = price_data.iloc[:, 0]
@@ -46,8 +45,6 @@ def plot_trading_signals2(price_data, signals):
 
     plt.figure(figsize=(12, 6))
     plt.plot(series.index, series.values, label='Price')
-
-    # Plot vertical lines only on dates that exist in the series
     for date, signal in signals.items():
         if date not in series.index:
             continue
@@ -56,7 +53,6 @@ def plot_trading_signals2(price_data, signals):
         elif signal == 'short':
             plt.axvline(date, color='r', linestyle='--', label='Short Signal')
 
-    # de-duplicate legend entries
     handles, labels = plt.gca().get_legend_handles_labels()
     by_label = dict(zip(labels, handles))
     plt.legend(by_label.values(), by_label.keys())

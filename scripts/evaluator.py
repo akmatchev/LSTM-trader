@@ -10,6 +10,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch
+from typing import Dict
+from pathlib import Path
 
 from models.trainers import (
     SimpleLSTMForecasterTrainer,
@@ -43,7 +45,6 @@ def load_cluster_csv() -> pd.DataFrame:
 
     if not filepath.exists():
         raise FileNotFoundError(f"Cannot find data at {filepath}")
-    # If the CSV *does* have a header row for the cluster column:
     df = pd.read_csv(filepath)
     return df
 
@@ -54,25 +55,16 @@ def sample_one_per_cluster(
     cluster_col: str = "cluster",
 ) -> Dict[int, str]:
     rng = np.random.default_rng(seed)
-    # Make sure the expected columns exist
     if ticker_col not in labels.columns or cluster_col not in labels.columns:
         raise KeyError(f"DataFrame must contain '{ticker_col}' and '{cluster_col}' columns")
 
-    # Group by cluster and sample one row from each group
+    # group by cluster
     sampled = (
         labels.groupby(cluster_col, group_keys=False)
         .apply(lambda g: g.sample(n=1, random_state=rng))
         .reset_index(drop=True)
     )
-
-    # Build {cluster_id: ticker} mapping
     return dict(zip(sampled[cluster_col], sampled[ticker_col]))
-
-# ---------------------------------------------------------------------------
-# Training helper
-# ---------------------------------------------------------------------------
-from typing import Dict
-from pathlib import Path
 
 def train_trainer_on_series(
     trainer,
@@ -83,30 +75,12 @@ def train_trainer_on_series(
 ) -> None:
     """
     Sequentially fine-tune *trainer* on every ticker in *ticker_map*.
-
-    Parameters
-    ----------
-    trainer : Any trainer object that implements
-        - load_checkpoint()  (optional but recommended)
-        - retrain(series, epochs=int)
-        - save_checkpoint()  (optional but recommended)
-    ticker_map : Dict[int, str]
-        Mapping {cluster_id: ticker_symbol}.  One entry per cluster.
-    epochs : int
-        Number of epochs for *each* ticker’s fine-tuning pass.
-    checkpoint : bool
-        If True, load any existing checkpoint before training the first
-        ticker and save after *every* ticker.  This allows progressive
-        training across many series.
-    price_col : str
-        Which column from the CSV to feed into the model.
     """
     # Try restoring previous weights so training is cumulative
     if checkpoint and hasattr(trainer, "load_checkpoint"):
         _ = trainer.load_checkpoint()
 
     for cluster_id, ticker in ticker_map.items():
-        # 1. Load data ---------------------------------------------------------
         df = load_data(ticker)
         if price_col not in df.columns:
             raise KeyError(
@@ -118,17 +92,9 @@ def train_trainer_on_series(
             f"\n[Cluster {cluster_id:02d}] "
             f"training on {ticker} ({len(series)} points) …"
         )
-
-        # 2. Fine-tune --------------------------------------------------------
         trainer.retrain(series, epochs=epochs)
-
-        # 3. Save checkpoint so we can resume or continue later ---------------
         if checkpoint and hasattr(trainer, "save_checkpoint"):
             trainer.save_checkpoint()
-
-# ---------------------------------------------------------------------------
-# Evaluation helper
-# ---------------------------------------------------------------------------
 
 def mse(preds: pd.Series | pd.DataFrame, actuals: pd.Series | pd.DataFrame) -> float:
     """Mean‑squared error."""
@@ -153,16 +119,11 @@ def evaluate_trainer_on_series(
         losses[cluster_id] = mse(preds, actuals)
     return losses
 
-# ---------------------------------------------------------------------------
-# Entire pipeline
-# ---------------------------------------------------------------------------
 def train_and_evaluate(model_name: str):
     set_all_seeds(42)
-    # 1) Load the full label table and pick one ticker per cluster
     labels_df   = load_cluster_csv()
     ticker_map  = sample_one_per_cluster(labels_df, seed=42)
 
-    # 2) Instantiate whichever trainer you want to benchmark
     if model_name == "stacked":
         trainer = StackedLSTMForecasterTrainer(
             seq_len=9,
@@ -206,11 +167,9 @@ def train_and_evaluate(model_name: str):
             batch_size=32,
         )
 
-    # 3) Train on each ticker in the cluster
     epochs = 50
     if (model_name == "bidirectional"):
         epochs = 25
-    # start a timer
     start_time = time.time()
     train_trainer_on_series(
         trainer,
@@ -226,8 +185,6 @@ def train_and_evaluate(model_name: str):
     # load trainer from checkpoint
     if hasattr(trainer, "load_checkpoint"):
         print(trainer.load_checkpoint())
-    # 4) Evaluate on each ticker in the cluster
-    # start a timer
     eval_start_time = time.time()
     losses = evaluate_trainer_on_series(
         trainer,
@@ -247,7 +204,6 @@ def train_and_evaluate(model_name: str):
     losses_df = pd.DataFrame(list(losses.items()), columns=["cluster", "loss"])
     losses_df.to_csv(out_file, index=False)
     print(f"Saved losses to {out_file}")
-    # plot the losses
 
     # save the training and eval times
     times_df = pd.DataFrame(
@@ -269,6 +225,4 @@ if __name__ == "__main__":
         help="Type of LSTM model to train.",
     )
     args = parser.parse_args()
-
-    # Run the training and evaluation
     train_and_evaluate(args.model)
