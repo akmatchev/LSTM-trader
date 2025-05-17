@@ -31,10 +31,6 @@ def plot_trading_signals(stock_data, signals):
     plt.savefig('trading_signals.png')
 
 def plot_trading_signals2(price_data, signals):
-    """
-    price_data : pd.Series or single-column pd.DataFrame of prices
-    signals    : dict of {pd.Timestamp: 'long'|'short'|'hold'}
-    """
     if isinstance(price_data, pd.DataFrame):
         if price_data.shape[1] == 1:
             series = price_data.iloc[:, 0]
@@ -79,10 +75,6 @@ def plot_pca_clusters(coords, clusters, labels=None):
 
 class DataVisualizer:
     def __init__(self, raw_data, processed_data=None):
-        """
-        raw_data: pd.DataFrame or dict[str, pd.DataFrame]
-        processed_data: optional pd.DataFrame or dict[str, pd.DataFrame]
-        """
         # Normalize to dicts
         if isinstance(raw_data, pd.DataFrame):
             self.raw = {'raw': raw_data}
@@ -99,28 +91,28 @@ class DataVisualizer:
     def head(self, n=5):
         """Display first n rows of each dataset."""
         for name, df in self.raw.items():
-            print(f"⏩ Head of raw[{name}]:")
+            print(f"Head of raw[{name}]:")
             display(df.head(n))
         for name, df in self.proc.items():
-            print(f"⏩ Head of proc[{name}]:")
+            print(f"Head of proc[{name}]:")
             display(df.head(n))
 
     def tail(self, n=5):
         """Display last n rows of each dataset."""
         for name, df in self.raw.items():
-            print(f"⏪ Tail of raw[{name}]:")
+            print(f"Tail of raw[{name}]:")
             display(df.tail(n))
         for name, df in self.proc.items():
-            print(f"⏪ Tail of proc[{name}]:")
+            print(f"Tail of proc[{name}]:")
             display(df.tail(n))
 
     def describe(self):
         """Show summary statistics."""
         for name, df in self.raw.items():
-            print(f"🔎 Summary of raw[{name}]:")
+            print(f"Summary of raw[{name}]:")
             display(df.describe())
         for name, df in self.proc.items():
-            print(f"🔎 Summary of proc[{name}]:")
+            print(f"Summary of proc[{name}]:")
             display(df.describe())
 
     def plot_time_series(self, cols=None):

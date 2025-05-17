@@ -56,13 +56,10 @@ def evaluate_clusters(max_k: int = 40):
 
     results_df = pd.DataFrame(results, columns=['k', 'inertia', 'silhouette'])
     out_dir = get_output_dir()
-
-    # Save CSV
     eval_csv = out_dir / 'cluster_analysis.csv'
     results_df.to_csv(eval_csv, index=False)
     print(f'Saved evaluation CSV to {eval_csv}')
 
-    # Inertia plot
     plt.figure()
     plt.plot(results_df['k'], results_df['inertia'], marker='o')
     plt.title('Inertia vs k')
@@ -74,7 +71,6 @@ def evaluate_clusters(max_k: int = 40):
     plt.close()
     print(f'Saved inertia plot to {inertia_plot}')
 
-    # Silhouette plot
     plt.figure()
     plt.plot(results_df['k'], results_df['silhouette'], marker='o')
     plt.title('Silhouette Score vs k')

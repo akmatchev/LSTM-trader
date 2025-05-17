@@ -2,6 +2,7 @@ import os
 import glob
 import pandas as pd
 import matplotlib.pyplot as plt
+from tabulate import tabulate
 
 def plot_losses(output_dir: str, save_dir: str = None):
     """
@@ -97,15 +98,15 @@ def plot_losses_without_stacked(output_dir: str, save_dir: str = None):
         print(f"Saved loss plot to {out}")
 
     return fig, ax
-
+    
 def main():
     base = os.path.dirname(__file__)
     output_dir = os.path.abspath(os.path.join(base, "..", "output"))
 
     os.makedirs(output_dir, exist_ok=True)
 
-    plot_losses(output_dir, save_dir=output_dir)
-    plot_times(output_dir, save_dir=output_dir)
+    # plot_losses(output_dir, save_dir=output_dir)
+    # plot_times(output_dir, save_dir=output_dir)
 
     plt.show()
 
