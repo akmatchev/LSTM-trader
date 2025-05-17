@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+import transformers
 from transformers import (
     BertTokenizer, 
     BertForSequenceClassification, 
@@ -142,6 +143,7 @@ class EnhancedSentimentModel:
         Fine-tune the sentiment model on a custom dataset.
         """
         os.makedirs(output_dir, exist_ok=True)
+        print(f"sentiment_model.py using transformers version: {transformers.__version__}")
         
         # Training arguments with GPU optimization
         training_args = TrainingArguments(
@@ -153,7 +155,7 @@ class EnhancedSentimentModel:
             weight_decay=0.01,
             logging_dir=os.path.join(output_dir, 'logs'),
             logging_steps=10,
-            evaluation_strategy="steps",
+            eval_strategy="steps",
             eval_steps=100,
             save_strategy="steps",
             save_steps=500,
