@@ -213,9 +213,32 @@ def train_and_evaluate(model_name: str):
     times_df.to_csv(times_file, index=False)
     print(f"Saved training and eval times to {times_file}")
 
+def evaluate_directional_accuracy(trainer, ticker_map, price_col="Close", test_frac=0.2):
+    """
+    Return per-cluster directional accuracy of *trainer* on the tickers in *ticker_map*.
+    """
+    accuracies: Dict[int, float] = {}
 
-if __name__ == "__main__":
- 
+    for cid, ticker in ticker_map.items():
+        df = load_data(ticker)
+        series = df[price_col].dropna()
+        n = len(series)
+        split_idx = int(n * (1 - test_frac))
+        full_series = series
+        if hasattr(trainer, "load_checkpoint"):
+            trainer.load_checkpoint()
+        preds, actuals = trainer.evaluate(full_series)
+        test_dates = full_series.index[split_idx:]
+        preds_test = preds.reindex(test_dates).dropna()
+        actuals_test = actuals.reindex(test_dates).dropna()
+        yesterday = full_series.shift(-1).reindex(preds_test.index)
+        pred_up = preds_test > yesterday
+        actual_up = actuals_test > yesterday
+        accuracies[cid] = float((pred_up == actual_up).mean())
+
+    return accuracies
+
+def run_train_and_eval():
     parser = argparse.ArgumentParser(description="Train and evaluate LSTM models.")
     parser.add_argument(
         "--model",
@@ -226,3 +249,140 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     train_and_evaluate(args.model)
+
+def run_directional_accuracy_eval(model_name: str):
+    """
+    Instantiate the specified model, load cluster mapping, and
+    compute & save directional accuracy per cluster.
+    """
+    set_all_seeds(42)
+    labels_df       = load_cluster_csv()
+    eval_ticker_map = sample_one_per_cluster(labels_df, seed=69)
+
+    if model_name == "simple":
+        trainer = SimpleLSTMForecasterTrainer(
+            seq_len=9, hidden_size=50,
+            lr=1e-3, batch_size=32
+        )
+    elif model_name == "stacked":
+        trainer = StackedLSTMForecasterTrainer(
+            seq_len=9, hidden_size=64, num_layers=3, dropout=0.2,
+            lr=1e-3, batch_size=32
+        )
+    elif model_name == "bidirectional":
+        trainer = BidirectionalLSTMForecasterTrainer(
+            seq_len=9, hidden_size=64, num_layers=3, dropout=0.2,
+            lr=1e-3, batch_size=32
+        )
+    elif model_name == "seq2seq":
+        trainer = Seq2SeqLSTMForecasterTrainer(
+            seq_len=9, tgt_len=3, hidden_size=64,
+            enc_layers=1, dec_layers=1, dropout=0.0,
+            lr=1e-3, batch_size=32
+        )
+    elif model_name == "attention":
+        trainer = AttentionLSTMForecasterTrainer(
+            seq_len=9, hidden_size=64, num_layers=3, dropout=0.2,
+            lr=1e-3, batch_size=32
+        )
+    else:
+        raise ValueError(f"Unknown model: {model_name}")
+
+    if hasattr(trainer, "load_checkpoint"):
+        print("here")
+        trainer.load_checkpoint()
+
+    accuracies = evaluate_directional_accuracy(
+        trainer, eval_ticker_map, price_col="Close"
+    )
+    print(f"Directional accuracies for {model_name}: {accuracies}")
+
+    # save results
+    out_dir = Path(__file__).resolve().parent.parent / "output"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    acc_df = pd.DataFrame(
+        list(accuracies.items()),
+        columns=["cluster", "accuracy"]
+    )
+    acc_df.to_csv(
+        out_dir / f"{model_name}_directional_accuracy.csv",
+        index=False
+    )
+    print(f"Saved directional accuracy to {out_dir / f'{model_name}_directional_accuracy.csv'}")
+
+def run_all_models_directional_accuracy():
+    """
+    Sample one ticker per cluster, evaluate directional accuracy
+    for every model, and save a combined CSV of cluster accuracies
+    plus an average row per model.
+    """
+    labels_df  = load_cluster_csv()
+    eval_map = sample_one_per_cluster(labels_df, seed=123)
+    trainers = {
+        "simple": SimpleLSTMForecasterTrainer(seq_len=9, hidden_size=50, lr=1e-3, batch_size=32),
+        "stacked": StackedLSTMForecasterTrainer(seq_len=9, hidden_size=64, num_layers=3, dropout=0.2, lr=1e-3, batch_size=32),
+        "bidirectional": BidirectionalLSTMForecasterTrainer(seq_len=9, hidden_size=64, num_layers=3, dropout=0.2, lr=1e-3, batch_size=32),
+        "seq2seq": Seq2SeqLSTMForecasterTrainer(seq_len=9, tgt_len=3, hidden_size=64, enc_layers=1, dec_layers=1, dropout=0.0, lr=1e-3, batch_size=32),
+        "attention": AttentionLSTMForecasterTrainer(seq_len=9, hidden_size=64, num_layers=3, dropout=0.2, lr=1e-3, batch_size=32),
+    }
+    all_results: Dict[str, Dict[int, float]] = {}
+    for name, trainer in trainers.items():
+        if hasattr(trainer, "load_checkpoint"):
+            trainer.load_checkpoint()
+        acc = evaluate_directional_accuracy(trainer, eval_map, price_col="Close")
+        all_results[name] = acc
+        print(f"[{name}] directional accuracy:", acc)
+
+    df = pd.DataFrame(all_results).sort_index()
+    df.loc["avg"] = df.mean()
+
+    out_dir = Path(__file__).resolve().parent.parent / "output"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file = out_dir / "all_models_directional_accuracy.csv"
+    df.to_csv(out_file, index_label="cluster")
+    print("Saved combined directional accuracies to", out_file)
+
+def update_all_models_directional_accuracy():
+    """
+    Update the CSV of all models' directional accuracies.
+    """
+    model_files = {
+        "simple":  "simple_directional_accuracy.csv",
+        "stacked": "stacked_directional_accuracy.csv",
+        "bidirectional": "bidirectional_directional_accuracy.csv",
+        "seq2seq": "seq2seq_directional_accuracy.csv",
+        "attention": "attention_directional_accuracy.csv",
+    }
+    dfs = []
+    for name, fname in model_files.items():
+        path = Path(__file__).resolve().parent.parent / "output" / fname
+        df = pd.read_csv(path).rename(columns={"accuracy": name})
+        dfs.append(df)
+    df_all = dfs[0]
+    for df in dfs[1:]:
+        df_all = df_all.merge(df, on="cluster")
+    model_cols = list(model_files.keys())
+    df_all["average"] = df_all[model_cols].mean(axis=1)
+    out_path = Path(__file__).resolve().parent.parent / "output" / "all_models_directional_accuracy.csv"
+    df_all.to_csv(out_path, index=False)
+    print(f"Updated all_models_directional_accuracy.csv at {out_path}")
+    
+
+if __name__ == "__main__":
+    # run_train_and_eval()
+    # run_directional_accuracy_eval("stacked")
+    # make the parser
+    # parser = argparse.ArgumentParser(description="Evaluate LSTM models.")
+    # parser.add_argument("--all", action="store_true",
+    #                 help="Run directional eval for all models and save combined CSV")
+    # args = parser.parse_args()
+    # if args.all:
+    #     run_all_models_directional_accuracy()
+    # else:
+    #     # run_directional_accuracy_eval("simple")
+    #     # run_directional_accuracy_eval("stacked")
+    #     # run_directional_accuracy_eval("bidirectional")
+    #     # run_directional_accuracy_eval("attention")
+    #     run_directional_accuracy_eval("seq2seq")
+    update_all_models_directional_accuracy()
+    
