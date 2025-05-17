@@ -149,15 +149,6 @@ class CorrelationModel:
     @staticmethod
     def load_series(ticker: str,
                     data_dir: Path = None) -> pd.Series:
-        """
-        Load a single-column time series for the given ticker.
-
-        :param ticker: e.g. "AAPL"
-        :param column: which column to return, default "Close"
-        :param data_dir: root folder for processed CSVs; 
-                         defaults to ai_prac/data/processed_data
-        :return: pd.Series indexed by date
-        """
         # resolve default data_dir relative to this file
         if data_dir is None:
             here = Path(__file__).resolve().parent  # …/models
