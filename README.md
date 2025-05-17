@@ -1,4 +1,4 @@
-# **Market Correlation and Sentiment-Based Stock Trading Model**
+# **LSTM-Powered Market Prediction with Real-Time Retail Sentiment Analysis**
 
 ## **Running this**
 
