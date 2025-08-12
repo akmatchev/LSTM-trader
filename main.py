@@ -21,8 +21,66 @@ def get_graph(model_str: str, stock_name: str) -> tuple[str | None, float | None
         print(f"Error: Model type '{model_str}' not recognized.")
         return None, None, None
 
-    # Instantiate the trainer with default hyperparameters
-    trainer = ModelTrainerClass()
+    # Instantiate the trainer with hyperparameters that match the 64‑hidden checkpoint files
+    # and attempt to load the corresponding checkpoint automatically.
+    model_params = {
+        # simple LSTM forecaster
+        "lstm": {
+            "seq_len": 9,
+            "hidden_size": 64,
+            "lr": 1e-3,
+            "batch_size": 32,
+        },
+        # stacked LSTM
+        "stacked": {
+            "seq_len": 9,
+            "hidden_size": 64,
+            "num_layers": 3,
+            "dropout": 0.2,
+            "lr": 1e-3,
+            "batch_size": 32,
+        },
+        # bidirectional LSTM
+        "bidirectional": {
+            "seq_len": 9,
+            "hidden_size": 64,
+            "num_layers": 3,
+            "dropout": 0.2,
+            "lr": 1e-3,
+            "batch_size": 32,
+        },
+        # seq2seq LSTM
+        "seq2seq": {
+            "seq_len": 9,
+            "tgt_len": 3,
+            "hidden_size": 64,
+            "enc_layers": 1,
+            "dec_layers": 1,
+            "dropout": 0.2,
+            "lr": 1e-3,
+            "batch_size": 32,
+        },
+        # attention LSTM
+        "attention": {
+            "seq_len": 9,
+            "hidden_size": 64,
+            "num_layers": 3,
+            "dropout": 0.2,
+            "lr": 1e-3,
+            "batch_size": 32,
+        },
+    }
+
+    trainer_kwargs = model_params.get(model_str, {})
+    trainer = ModelTrainerClass(**trainer_kwargs)
+
+    # Try to load the matching checkpoint (if it exists)
+    if hasattr(trainer, "load_checkpoint"):
+        try:
+            trainer.load_checkpoint()
+        except Exception as e:
+            # Non‑fatal: proceed without a checkpoint if none exists
+            print(f"Warning: could not load checkpoint for '{model_str}': {e}")
 
     # 2. Get all available tickers
     ticker_filepath = f"data/processed_data/{stock_name}_processed.csv"
@@ -68,7 +126,7 @@ def get_graph(model_str: str, stock_name: str) -> tuple[str | None, float | None
         actuals_series = actuals_series.reindex(preds_for_profit.index)
 
 
-    profit_series = norm(trainer.compute_profit(series, preds_for_profit))
+    profit_series = trainer.compute_profit(series, preds_for_profit)
 
     # Calculate percentage gains
     # Use the price series aligned with the profit series index

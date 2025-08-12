@@ -241,7 +241,7 @@ class SimpleLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(-1).reindex(preds.index)
+        last_prices = price_series.shift(1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -280,7 +280,7 @@ class SimpleLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(-1).reindex(preds.index)
+        last_prices     = price_series.shift(1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -534,7 +534,7 @@ class StackedLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(-1).reindex(preds.index)
+        last_prices     = price_series.shift(1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -609,7 +609,7 @@ class StackedLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(-1).reindex(preds.index)
+        last_prices = price_series.shift(1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -806,7 +806,7 @@ class BidirectionalLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(-1).reindex(preds.index)
+        last_prices     = price_series.shift(1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -881,7 +881,7 @@ class BidirectionalLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(-1).reindex(preds.index)
+        last_prices = price_series.shift(1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -1089,7 +1089,7 @@ class Seq2SeqLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(-1).reindex(preds.index)
+        last_prices     = price_series.shift(1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -1164,7 +1164,7 @@ class Seq2SeqLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(-1).reindex(preds.index)
+        last_prices = price_series.shift(1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(
@@ -1370,7 +1370,7 @@ class AttentionLSTMForecasterTrainer:
           Δhat_t = hat_p_t - p_{t-1}
         for each date t in preds.index.
         """
-        last_prices     = price_series.shift(-1).reindex(preds.index)
+        last_prices     = price_series.shift(1).reindex(preds.index)
         predicted_diff  = preds - last_prices
 
         plt.figure()
@@ -1445,7 +1445,7 @@ class AttentionLSTMForecasterTrainer:
           as a pd.Series indexed by the same dates as preds.
         """
         # align last-day prices to each prediction date
-        last_prices = price_series.shift(-1).reindex(preds.index)
+        last_prices = price_series.shift(1).reindex(preds.index)
         actuals     = price_series.reindex(preds.index)
 
         profit = np.where(

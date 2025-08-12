@@ -87,6 +87,10 @@ def train_trainer_on_series(
                 f"Column '{price_col}' not found in {ticker}_processed.csv"
             )
         series = df[price_col].dropna()
+        # Train only on the first 80% of the series (oldest portion)
+        if len(series) > 0:
+            split_idx = int(len(series) * 0.8)
+            series = series.iloc[:split_idx]
 
         print(
             f"\n[Cluster {cluster_id:02d}] "
@@ -105,17 +109,28 @@ def evaluate_trainer_on_series(
     trainer,
     ticker_map: Dict[int, str],
     price_col: str = "Close",
+    test_frac: float = 0.2,
 ) -> Dict[int, float]:
-    """Return per‑cluster MSE of *trainer* on the tickers in *ticker_map*."""
+    """Return per-cluster MSE on the *last* test_frac of each series."""
     losses: Dict[int, float] = {}
+    warmup = getattr(trainer, "seq_len", 1)
+
     for cluster_id, ticker in ticker_map.items():
         df = load_data(ticker)
         if price_col not in df.columns:
-            raise KeyError(
-                f"Column '{price_col}' not found in {ticker}_processed.csv"
-            )
-        series = df[price_col].dropna()
-        preds, actuals = trainer.evaluate(series)
+            raise KeyError(f"Column '{price_col}' not found in {ticker}_processed.csv")
+        full = df[price_col].dropna()
+
+        n = len(full)
+        split_idx = int(n * (1 - test_frac))
+        if split_idx <= warmup:
+            continue
+        test_input = full.iloc[split_idx - warmup:]
+        preds, actuals = trainer.evaluate(test_input)
+        test_start = full.index[split_idx]
+        preds   = preds[preds.index >= test_start]
+        actuals = actuals[actuals.index >= test_start]
+
         losses[cluster_id] = mse(preds, actuals)
     return losses
 
@@ -162,7 +177,7 @@ def train_and_evaluate(model_name: str):
     elif model_name == "simple":
         trainer = SimpleLSTMForecasterTrainer(
             seq_len=9,
-            hidden_size=50,
+            hidden_size=64,
             lr=1e-3,
             batch_size=32,
         )
@@ -231,7 +246,7 @@ def evaluate_directional_accuracy(trainer, ticker_map, price_col="Close", test_f
         test_dates = full_series.index[split_idx:]
         preds_test = preds.reindex(test_dates).dropna()
         actuals_test = actuals.reindex(test_dates).dropna()
-        yesterday = full_series.shift(-1).reindex(preds_test.index)
+        yesterday = full_series.shift(1).reindex(preds_test.index)
         pred_up = preds_test > yesterday
         actual_up = actuals_test > yesterday
         accuracies[cid] = float((pred_up == actual_up).mean())
@@ -261,7 +276,7 @@ def run_directional_accuracy_eval(model_name: str):
 
     if model_name == "simple":
         trainer = SimpleLSTMForecasterTrainer(
-            seq_len=9, hidden_size=50,
+            seq_len=9, hidden_size=64,
             lr=1e-3, batch_size=32
         )
     elif model_name == "stacked":
@@ -319,7 +334,7 @@ def run_all_models_directional_accuracy():
     labels_df  = load_cluster_csv()
     eval_map = sample_one_per_cluster(labels_df, seed=123)
     trainers = {
-        "simple": SimpleLSTMForecasterTrainer(seq_len=9, hidden_size=50, lr=1e-3, batch_size=32),
+        "simple": SimpleLSTMForecasterTrainer(seq_len=9, hidden_size=64, lr=1e-3, batch_size=32),
         "stacked": StackedLSTMForecasterTrainer(seq_len=9, hidden_size=64, num_layers=3, dropout=0.2, lr=1e-3, batch_size=32),
         "bidirectional": BidirectionalLSTMForecasterTrainer(seq_len=9, hidden_size=64, num_layers=3, dropout=0.2, lr=1e-3, batch_size=32),
         "seq2seq": Seq2SeqLSTMForecasterTrainer(seq_len=9, tgt_len=3, hidden_size=64, enc_layers=1, dec_layers=1, dropout=0.0, lr=1e-3, batch_size=32),
@@ -369,7 +384,7 @@ def update_all_models_directional_accuracy():
     
 
 if __name__ == "__main__":
-    # run_train_and_eval()
+    run_train_and_eval()
     # run_directional_accuracy_eval("stacked")
     # make the parser
     # parser = argparse.ArgumentParser(description="Evaluate LSTM models.")
@@ -384,5 +399,5 @@ if __name__ == "__main__":
     #     # run_directional_accuracy_eval("bidirectional")
     #     # run_directional_accuracy_eval("attention")
     #     run_directional_accuracy_eval("seq2seq")
-    update_all_models_directional_accuracy()
+    # update_all_models_directional_accuracy()
     
